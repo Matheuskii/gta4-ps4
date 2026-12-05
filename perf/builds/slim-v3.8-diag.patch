@@ -1,0 +1,142 @@
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.cpp
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.cpp
+@@ -95,6 +95,9 @@
+ #include <rex/ps4_thread_cpu.h>
+ namespace {
+ using rex::ps4_diag::ThreadCpuMicros;
++
++// A hitch can observe a recorder job from a different frame. Publish ID and duration together.
++std::atomic<uint64_t> ps4_completed_recorder{0};
+
+ // Compare active thread CPU with elapsed time separately for ordinary and stalled frames.
+ struct FrameCpuWindow {
+@@ -5446,14 +5449,17 @@
+       const auto longest = std::exchange(rex::ps4_frame_timing::longest_wait, {});
+       rex::ps4_frame_timing::last_present.store(
+           (uint64_t(present.submitted_frame) << 32) | frame_us, std::memory_order_relaxed);
++      int64_t guest_cpu_us = -1;
+       if (REXCVAR_GET(ps4_frame_pacing_stats)) {
+         static thread_local int64_t previous_cpu = -1;
+         static thread_local uint64_t previous_present = 0;
+         static thread_local FrameCpuWindow costs;
+         const int64_t cpu = ThreadCpuMicros();
+         const auto serial = rex::frame_stats::g_presents.load(std::memory_order_relaxed);
+-        if (previous_present + 1 == serial && previous_cpu >= 0 && cpu >= previous_cpu)
+-          costs.Add("guest-render", present.submitted_frame, frame_us, cpu - previous_cpu);
++        if (previous_present + 1 == serial && previous_cpu >= 0 && cpu >= previous_cpu) {
++          guest_cpu_us = cpu - previous_cpu;
++          costs.Add("guest-render", present.submitted_frame, frame_us, guest_cpu_us);
++        }
+         previous_cpu = cpu;
+         previous_present = serial;
+         constexpr size_t window = rex::frame_stats::kHistory;
+@@ -5485,20 +5491,27 @@
+           report_due) {
+         last_hitch_log_ns = now_ns;
+ #if REX_PLATFORM_PS4
+-        // (a warning, so it shows with log_level = "warn")
++        const uint64_t completed = ps4_completed_recorder.load(std::memory_order_relaxed);
++        const uint64_t serial = rex::frame_stats::g_presents.load(std::memory_order_relaxed);
++        const auto prior_us = [serial](uint32_t back) {
++          return rex::frame_stats::g_history_us[(serial - 1 - back) % rex::frame_stats::kHistory]
++              .load(std::memory_order_relaxed);
++        };
+         REXLOG_WARN("ps5 hitch: frame {} took {:.0f} ms (the game waited {:.0f} ms of it for the "
+                     "renderer, {:.0f} ms on its own other threads); recorder's last frame {:.1f} ms "
+                     "of work; longest guest kernel wait {:.1f} ms caller={:08X} first={}/{:08X} objects={} "
+-                    "poll-us={} queue-full-us={} capture-lock-us={} queue-lock-us={} texture-reply-us={}",
++                    "poll-us={} queue-full-us={} capture-lock-us={} queue-lock-us={} texture-reply-us={} "
++                    "guest-cpu-us={} recorder-frame={} prev3-us={},{},{}",
+                     present.submitted_frame, frame_us / 1000.0,
+                     rex::frame_stats::g_title_last_slot_wait_us.load(std::memory_order_relaxed) / 1000.0,
+                     double(guest_wait_ticks) * 1000.0 /
+                         double(rex::chrono::Clock::QueryHostTickFrequency()),
+-                    rex::frame_stats::g_last_recorder_busy_us.load(std::memory_order_relaxed) / 1000.0,
++                    uint32_t(completed) / 1000.0,
+                     longest.us / 1000.0, longest.caller,
+                     longest.object_count ? rex::ps5diag::ObjectTypeName(longest.first_type) : "none",
+                     longest.first_handle, longest.object_count, waits.poll_us, waits.queue_full_us,
+-                    waits.capture_lock_us, waits.queue_lock_us, waits.texture_reply_us);
++                    waits.capture_lock_us, waits.queue_lock_us, waits.texture_reply_us, guest_cpu_us,
++                    completed ? int64_t(completed >> 32) : int64_t(-1), prior_us(3), prior_us(2), prior_us(1));
+ #else
+         REXLOG_INFO("ps5 hitch: frame {} took {:.0f} ms (the game waited {:.0f} ms of it for the "
+                     "renderer, {:.0f} ms on its own other threads); recorder's last frame {:.1f} ms "
+@@ -9048,7 +9061,10 @@
+     const int64_t recorder_begin_ns = rex::frame_stats::NowNs();
+     rex::frame_stats::g_frame_pacer_us.store(0, std::memory_order_relaxed);
+ #if REX_PLATFORM_PS4
+-    const auto cpu_begin = REXCVAR_GET(ps4_frame_pacing_stats) ? ThreadCpuMicros() : -1;
++    const bool measure = REXCVAR_GET(ps4_frame_pacing_stats);
++    const auto gpu_begin = measure ? rex::frame_stats::g_gpu_wait_us.load(std::memory_order_relaxed) : 0;
++    const auto image_begin = measure ? rex::frame_stats::g_output_image_wait_us.load(std::memory_order_relaxed) : 0;
++    const auto cpu_begin = measure ? ThreadCpuMicros() : -1;
+     ps4_rsplit::BeginFrame();
+ #endif
+     RunReleaseEffects(recording_release_effects_);
+@@ -9062,10 +9078,29 @@
+       rex::frame_stats::g_last_recorder_busy_us.store(uint32_t(busy_us), std::memory_order_relaxed);
+       rex::frame_stats::NoteRecorderFrame(busy_us);
+ #if REX_PLATFORM_PS4
+-      if (cpu_begin >= 0) {
++      ps4_completed_recorder.store((uint64_t(timeline_frame) << 32) | uint32_t(busy_us),
++                                   std::memory_order_relaxed);
++      if (measure) {
+         static thread_local FrameCpuWindow costs;
+         const auto cpu_end = ThreadCpuMicros();
+-        if (cpu_end >= cpu_begin) costs.Add("recorder", timeline_frame, total_us, cpu_end - cpu_begin);
++        const int64_t cpu_us = cpu_begin >= 0 && cpu_end >= cpu_begin ? cpu_end - cpu_begin : -1;
++        costs.Add("recorder", timeline_frame, total_us, cpu_us);
++        if (total_us > 100000) {
++          static thread_local int64_t last_report_ns = 0;
++          static thread_local uint32_t skipped = 0;
++          if (!last_report_ns || recorder_begin_ns - last_report_ns >= 1000000000 || total_us >= 500000) {
++            const auto gpu = rex::frame_stats::g_gpu_wait_us.load(std::memory_order_relaxed);
++            const auto image = rex::frame_stats::g_output_image_wait_us.load(std::memory_order_relaxed);
++            REXLOG_WARN("ps4 recorder stall: frame={} wall-us={} cpu-us={} pacer-us={} busy-us={} "
++                        "fence-counter-us={} image-counter-us={} skipped={}",
++                        timeline_frame, total_us, cpu_us, paced_us, busy_us, gpu - gpu_begin,
++                        image - image_begin, skipped);
++            last_report_ns = recorder_begin_ns;
++            skipped = 0;
++          } else {
++            ++skipped;
++          }
++        }
+       }
+       ps4_rsplit::EndFrame(paced_us);
+ #endif
+--- a/glue/rexglue-sdk-main/src/ui/rex_app.cpp
++++ b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
+@@ -171,7 +171,7 @@
+ bool ReXApp::OnInitialize() {
+ #if REX_PLATFORM_PS4
+   mkdir("/data/LibertyRecomp/logs", 0777);
+-  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.8");
++  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.8-diag");
+ #endif
+   if (!SetupEnvironment()) {
+ #if REX_PLATFORM_PS4
+@@ -188,15 +188,19 @@
+     const auto path = fmt::format("/data/LibertyRecomp/logs/gta4-gpu-flight-{}.jsonl", stamp);
+     setenv("REX_GPU_FLIGHT_TRACE_PATH", path.c_str(), 0);
+   }
+-  REXLOG_WARN("ps4 build: slim-v3.8 config={} present={} tutorial-backdrop={} "
+-              "timed-multiwait={} legacy-draw-diag={} draw-distance={} dynamic-lod={} min-factor={} shadow-min-indices={} gpu-capture-frame={} flight={}",
++  REXLOG_WARN("ps4 build: slim-v3.8-diag config={} present={} tutorial-backdrop={} "
++              "timed-multiwait={} legacy-draw-diag={} draw-distance={} dynamic-lod={} min-factor={} shadow-min-indices={} gpu-capture-frame={} flight={} "
++              "pacing={} capture-split={} cpu-sampler={} texture-stall={} semaphore-history={} shadow-interval={}",
+               config_path_.string(), std::filesystem::exists(config_path_),
+               cvar::GetFlagByName("ps4_help_backdrop"), cvar::GetFlagByName("ps4_timed_multiwait_events"),
+               cvar::GetFlagByName("ps4_legacy_draw_diagnostics"),
+               cvar::GetFlagByName("gta4_draw_distance_scale"), cvar::GetFlagByName("gta4_dynamic_draw_distance"),
+               cvar::GetFlagByName("gta4_dynamic_draw_distance_min"),
+               cvar::GetFlagByName("gta4_native_shadow_min_indices"), capture_frame,
+-              diagnostics::gpu_flight::IsEnabled());
++              diagnostics::gpu_flight::IsEnabled(), cvar::GetFlagByName("ps4_frame_pacing_stats"),
++              cvar::GetFlagByName("ps4_capture_split"), cvar::GetFlagByName("ps4_cpu_sampler"),
++              cvar::GetFlagByName("ps4_texture_stall_stats"), cvar::GetFlagByName("ps4_semaphore_history"),
++              cvar::GetFlagByName("gta4_native_shadow_interval"));
+   Ps4ReXAppStartupLog("SetupEnvironment complete; SetupPresentation begin");
+ #endif
+   if (!SetupPresentation()) {

@@ -2,6 +2,7 @@ import json
 import tempfile
 from pathlib import Path
 import unittest
+from types import SimpleNamespace
 from contextlib import redirect_stdout
 from io import StringIO
 
@@ -67,6 +68,48 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(ps4.parse(self.path,300,520)['audio'],
                          dict(windows=2,gaps=2,silent_blocks=15,longest_gap_blocks=8,max_mixer_us=32000))
         self.assertNotIn('audio',ps4.parse(self.path,300,300))
+
+    def test_hitch_and_recorder_use_frame_ids(self):
+        def recorder(frame, cost):
+            return (f'ps4 recorder stall: frame={frame} wall-us=150000 cpu-us={cost} pacer-us=10000 '
+                    'busy-us=140000 fence-counter-us=60000 image-counter-us=8000 skipped=2')
+        h = ("ps5 hitch: frame 800 took 200 ms (the game waited 12 ms of it for the renderer, "
+             "120 ms on its own other threads); recorder's last frame 140.0 ms of work; "
+             "longest guest kernel wait 115.0 ms caller=82A1A488 first=Semaphore/F8000030 objects=1 "
+             "guest-cpu-us=-1 recorder-frame=797 prev3-us=40000,45000,64000")
+        r = self.analyze([(1,recorder(797,42000)),(2,h),(3,recorder(800,30000)),
+                          (4,'ps4 capture detail: last-present=799 format=18 wall-us=170000 convert-cpu-us=-1'),
+                          (4,'ps4 capture detail: last-present=700 format=29 wall-us=180000'),
+                          (5,'ps4 semaphore release: last-present=799 handle=F8000030 producer-site=82841234')])
+        self.assertEqual(r['recorder_stalls']['797']['skipped'],2)
+        buf = StringIO()
+        with redirect_stdout(buf):
+            ps4.diagnose(SimpleNamespace(input=self.path, first=0, last=None, top=1))
+        report = buf.getvalue()
+        for item in ('Último concluído #797','Gravação do próprio quadro #800','CPU 42.00 ms',
+                     '40.00 ms / 45.00 ms / 64.00 ms','CPU da thread de renderização do jogo: n/d',
+                     'formato 18','82841234','1 ocorrências publicadas'):
+            self.assertIn(item,report)
+        self.assertNotIn('formato 29',report)
+
+    def test_audio_context_only_between_neighbouring_reports(self):
+        audio = ('ps4 audio window: present=8 gaps=3 silent-blocks=14 longest-gap-blocks=7 '
+                 'recovery-holds=0 queue-peak=1 submitted=150 mixer-max-us=42000')
+        hitch = 'ps5 hitch: frame {} took 170 ms'
+        r = self.analyze([(1,hitch.format(700)), (2,audio),(9,hitch.format(800)),(12,audio),
+                          (19,hitch.format(900)),(35,audio),(38,hitch.format(1000))])
+        first, matched, gap, last = r['sampled_hitches']
+        self.assertEqual(matched['audio_context']['silent_blocks'],14)
+        self.assertEqual(matched['audio_context']['seconds'],10)
+        for event in (first,gap,last):
+            self.assertNotIn('audio_context',event)
+
+    def test_truncated_session_with_recorder_only(self):
+        r = self.analyze([(1,'ps4 recorder stall: frame=48 wall-us=505000 cpu-us=-1 pacer-us=0 '
+                             'busy-us=505000 fence-counter-us=10000 image-counter-us=0 skipped=0')])
+        self.assertIsNone(r['fps'])
+        self.assertEqual(r['sampled_hitches'],[])
+        self.assertEqual(r['recorder_stalls']['48']['cpu_us'],-1)
 
     def test_reference_sessions(self):
         for build, name, slow, fps in [('slim-v3.6','log015-rua',135,17.94),

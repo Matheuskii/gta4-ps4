@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Import and compare PS4 hardware sessions. Python 3.11+, standard library."""
 import argparse
+from bisect import bisect_left
 from collections import Counter
 from datetime import datetime
 import ftplib
@@ -85,7 +86,10 @@ def parse(path, first, last):
     build = read_build(lines)
     marks, windows, pending = {}, {'legacy': [], 'pacing': []}, {}
     waits, releases, textures, cpu, hitches = [], [], [], [], []
+    recorder_stalls = {}
     audio_windows = []
+    audio_reports = []
+    hitch_times = []
     slow_textures = []
     header = {}
     dropped = []
@@ -134,8 +138,17 @@ def parse(path, first, last):
             elif body.startswith('ps4 audio window:'):
                 frame, gaps, silent, longest, mixer = numbers(keys(body),
                     'present gaps silent-blocks longest-gap-blocks mixer-max-us')
+                audio_reports.append((datetime.fromisoformat(clock), gaps, silent, longest, mixer))
                 if inside(frame):
                     audio_windows.append((gaps, silent, longest, mixer))
+            elif body.startswith('ps4 recorder stall:'):
+                frame, wall, cost, pacer, busy, fence, image, skipped = numbers(keys(body),
+                    'frame wall-us cpu-us pacer-us busy-us fence-counter-us image-counter-us skipped')
+                if inside(frame):
+                    if str(frame) in recorder_stalls:
+                        raise ValueError("Quadro repetido nos eventos do gravador")
+                    recorder_stalls[str(frame)] = dict(wall_us=wall, cpu_us=cost, pacer_us=pacer,
+                        busy_us=busy, fence_us=fence, image_us=image, skipped=skipped)
             elif body.startswith('ps4 frame cpu:'):
                 k = keys(body)
                 if inside(int(k['end-frame'])):
@@ -160,6 +173,7 @@ def parse(path, first, last):
                         if duration:
                             hitch[name] = float(duration[1])
                     hitches.append(hitch)
+                    hitch_times.append(datetime.fromisoformat(clock))
             elif body.startswith('ps4 semaphore release:'):
                 releases.append((datetime.fromisoformat(clock), keys(body)))
             elif body.startswith('ps4 semaphore samples dropped:'):
@@ -174,7 +188,7 @@ def parse(path, first, last):
         except (ValueError, KeyError) as exc:
             raise ValueError(f'{path.name}, linha {line_no}: {exc}') from exc
     checkpoints = [(f, t) for f, t in marks.items() if inside(f)]
-    if not checkpoints and not windows['pacing']:
+    if not (checkpoints or windows['pacing'] or hitches or recorder_stalls):
         raise ValueError("Nenhuma janela de quadros no recorte")
     span = fps = None
     if len(checkpoints) >= 2:
@@ -208,7 +222,21 @@ def parse(path, first, last):
             if 'producer-site' in k:
                 signal_details.append(k)
             signals['/'.join(k.get(x, '?') for x in ('handle','guest-thread','producer-site'))] += 1
+    # Audio "present" and guest submitted_frame use different counters. Bracket
+    # the hitch by report timestamps; a missing endpoint leaves the window unknown.
+    audio_reports.sort()
+    ends = [row[0] for row in audio_reports]
+    for hitch, stamp in zip(hitches, hitch_times):
+        idx = bisect_left(ends, stamp)
+        if 0 < idx < len(ends):
+            seconds = (ends[idx] - ends[idx-1]).total_seconds()
+            if 8 <= seconds <= 12:
+                end, gaps, silence, longest, mixer = audio_reports[idx]
+                hitch['audio_context'] = dict(end=end.isoformat(), seconds=seconds, gaps=gaps,
+                        silent_blocks=silence, longest_gap_blocks=longest, max_mixer_us=mixer)
     summaries = {}
+    if recorder_stalls:
+        summaries['recorder_stalls'] = recorder_stalls
     pacing = windows['pacing']
     if pacing and all(row['rate'] is not None for row in pacing):
         # The console rounds each window rate to two decimal places.
@@ -230,6 +258,12 @@ def parse(path, first, last):
 
 # Only these settings are echoed by the PS4 startup marker.
 STARTUP_KEYS = {
+    'pacing': 'ps4_frame_pacing_stats',
+    'capture-split': 'ps4_capture_split',
+    'cpu-sampler': 'ps4_cpu_sampler',
+    'texture-stall': 'ps4_texture_stall_stats',
+    'semaphore-history': 'ps4_semaphore_history',
+    'shadow-interval': 'gta4_native_shadow_interval',
     'draw-distance': 'gta4_draw_distance_scale',
     'dynamic-lod': 'gta4_dynamic_draw_distance',
     'min-factor': 'gta4_dynamic_draw_distance_min',
@@ -380,6 +414,94 @@ def compare(a):
             print(f'  Semáforo/thread/produtor {site}: {n} sinais registrados')
 
 
+def diagnose(a):
+    if a.top < 1 or a.first < 0 or (a.last is not None and a.last < a.first):
+        raise ValueError("Limite ou faixa de quadros inválidos")
+    if a.input.suffix.lower() == '.json':
+        if a.first or a.last is not None:
+            raise ValueError("O JSON já tem um recorte. Use o .log para escolher outra faixa")
+        run = json.loads(a.input.read_text())
+        if run.get('schema') != 1:
+            raise ValueError("Versão de JSON incompatível")
+    else:
+        run = parse(a.input, a.first, a.last)
+    events = sorted(run['sampled_hitches'], key=lambda h: (-h['wall_ms'], h['frame']))
+    stalls = run.get('recorder_stalls', {})
+    print(f"{run['build']} · {len(events)} travadas publicadas · {len(stalls)} eventos do gravador")
+    print("Os tempos podem se sobrepor. Os contadores de cerca e imagem são globais.")
+    print("Eventos de textura e semáforo usam a última apresentação observada.")
+    waits = Counter()
+    observations = {}
+    for source, rows in [('textura',run['slow_captures']), ('semáforo',run['producer_events'])]:
+        for row in rows:
+            if 'last-present' in row:
+                observations.setdefault(int(row['last-present']), []).append((source,row))
+    for hitch in events:
+        detail = hitch['detail']
+        caller, obj = detail.get('caller'), detail.get('first')
+        if caller and obj and hitch.get('longest_kernel_wait_ms',0) >= hitch['wall_ms'] / 2:
+            waits[(caller,obj)] += 1
+    for (caller,obj), count in waits.most_common(a.top):
+        print(f"  Espera no kernel ≥ metade da travada · {caller} {obj} · {count} ocorrências publicadas")
+
+    def ms(value):
+        return 'n/d' if value is None or int(value) < 0 else f'{int(value)/1000:.2f} ms'
+
+    def show_recorder(frame, row, label):
+        print(f"  {label} #{frame} · total {ms(row['wall_us'])} · CPU {ms(row['cpu_us'])} · "
+              f"limitador {ms(row['pacer_us'])} · cerca {ms(row['fence_us'])} · imagem {ms(row['image_us'])}"
+              f" · eventos omitidos desde o anterior {row['skipped']}")
+
+    for h in events[:a.top]:
+        frame, detail = h['frame'], h['detail']
+        print(f"\nQuadro {frame} · {h['wall_ms']} ms")
+        if 'prev3-us' in detail:
+            print("  Três intervalos anteriores, do mais antigo ao mais recente:",
+                  ' / '.join(ms(v) for v in detail['prev3-us'].split(',')))
+        print(f"  CPU da thread de renderização do jogo: {ms(detail.get('guest-cpu-us'))}")
+        for key, title in [('renderer_wait_ms','Espera pelo renderizador'),
+                           ('guest_wait_ms','Espera por threads do jogo'),
+                           ('longest_kernel_wait_ms','Maior espera no kernel')]:
+            if key in h:
+                print(f"  {title}: {h[key]:g} ms")
+        if detail.get('caller'):
+            print(f"  Chamador guest {detail['caller']} · primeiro objeto {detail.get('first','n/d')}")
+        for key in ('poll-us','queue-full-us','capture-lock-us','queue-lock-us','texture-reply-us'):
+            if key in detail and int(detail[key]) > 0:
+                print(f"  {key}: {ms(detail[key])}")
+        last = detail.get('recorder-frame')
+        if last == '-1':
+            print("  Nenhum quadro concluído pelo gravador na leitura")
+        elif 'last_recorder_ms' in h:
+            print(f"  Último quadro concluído pelo gravador: {last or 'ID indisponível'} · "
+                  f"{h['last_recorder_ms']:g} ms descontando o limitador")
+        if last in stalls and last != str(frame):
+            show_recorder(last,stalls[last],'Último concluído')
+        if str(frame) in stalls:
+            show_recorder(frame,stalls[str(frame)],'Gravação do próprio quadro')
+        audio = h.get('audio_context')
+        if audio:
+            print(f"  Áudio na janela de {audio['seconds']:.1f} s até {audio['end']} · "
+                  f"{audio['gaps']} falhas · {audio['silent_blocks']} blocos de silêncio · "
+                  f"pico do mixer {ms(audio['max_mixer_us'])}")
+        for observed in (frame - 1, frame):
+            for source, row in observations.get(observed, []):
+                if source == 'textura':
+                    print(f"  Textura {row.get('handle','?')} · última apresentação {observed} · "
+                          f"formato {row.get('format','?')} · total {ms(row.get('wall-us'))} · "
+                          f"lock {ms(row.get('texture-lock-wait-us'))} · CPU conversão {ms(row.get('convert-cpu-us'))}")
+                else:
+                    print(f"  Sinal {row.get('handle','?')} · última apresentação {observed} · "
+                          f"produtor {row.get('producer-site','?')} · espera anterior {ms(row.get('wait-us'))} · "
+                          f"CPU desde a espera {ms(row.get('producer-cpu-since-wait-us'))}")
+    if stalls:
+        print("\nMaiores tempos do gravador na faixa:")
+        for frame, row in sorted(stalls.items(),key=lambda item:-item[1]['wall_us'])[:a.top]:
+            show_recorder(frame,row,'Gravador')
+    if run.get('signal_drops_whole_log'):
+        print(f"Sinais descartados durante o log inteiro: {run['signal_drops_whole_log']}")
+
+
 def fetch(a):
     if any(ch in a.remote for ch in '\r\n') or not a.remote.lower().endswith('.log'):
         raise ValueError('Indique o caminho FTP de um arquivo .log')
@@ -401,6 +523,10 @@ def main():
     p.add_argument('--profile',type=Path); p.add_argument('--results',type=Path,default=ROOT/'results')
     p.add_argument('--builds',type=Path,default=ROOT/'builds'); p.set_defaults(run=import_session)
     p=sub.add_parser('compare'); p.add_argument('a',type=Path); p.add_argument('b',type=Path); p.set_defaults(run=compare)
+    p=sub.add_parser('diagnose', help='Investigar travadas publicadas e trabalhos do gravador')
+    p.add_argument('input',type=Path); p.add_argument('--top',type=int,default=5)
+    p.add_argument('--from-frame',dest='first',type=int,default=0); p.add_argument('--to-frame',dest='last',type=int)
+    p.set_defaults(run=diagnose)
     p=sub.add_parser('fetch'); p.add_argument('host'); p.add_argument('remote'); p.add_argument('output',type=Path)
     p.add_argument('--port',type=int,default=21); p.add_argument('--user',default='anonymous'); p.set_defaults(run=fetch)
     args=parser.parse_args()
