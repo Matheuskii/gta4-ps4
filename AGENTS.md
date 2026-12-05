@@ -16,3 +16,7 @@ Current console and diagnostic state: `ps4/HANDOFF-2026-11-02.md`.
 ## Crash dump limits
 
 - `.sorbisdmp` files from this PS4 setup are not decodable in our workflow. Do not spend time trying to decrypt or parse them. Use the klog crash report, guest trace, and symbolized backtrace to diagnose crashes.
+
+## PS4 Slim performance comparisons
+
+Use the session importer and comparator in `perf/README.md` for console logs. Record the actual route, frame range, cache state and deployed profile when known. Keep build provenance with the matching ELF and record measured outcomes, including regressions, in `perf/experimentos.md`.

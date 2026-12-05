@@ -1,0 +1,2194 @@
+{
+  "build": "slim-v3.7",
+  "cache": "unknown",
+  "fps": 17.996340744048712,
+  "frame_cpu": {},
+  "frame_windows": {
+    "legacy": {
+      "first_end": 1800,
+      "last_end": 7200,
+      "median_of_p50_ms": 48.047,
+      "median_of_p95_ms": 99.381,
+      "over100": 234,
+      "over50": null,
+      "samples": 4864,
+      "windows": 19
+    },
+    "pacing": null
+  },
+  "log_sha256": "ecc18ebf275c8595b10e6f8f9a085d92df0270974b648fc71ad811ffe04c22ed",
+  "producer_events": [],
+  "profile": null,
+  "profile_changes_from_reference": [],
+  "reference_build": null,
+  "requested_range": [
+    1800,
+    7200
+  ],
+  "route": null,
+  "sampled_hitches": [
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 1833,
+      "guest_wait_ms": 93.0,
+      "last_recorder_ms": 21.8,
+      "longest_kernel_wait_ms": 92.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 123
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 1867,
+      "guest_wait_ms": 93.0,
+      "last_recorder_ms": 20.5,
+      "longest_kernel_wait_ms": 91.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 122
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 1924,
+      "guest_wait_ms": 99.0,
+      "last_recorder_ms": 15.7,
+      "longest_kernel_wait_ms": 97.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 122
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 1961,
+      "guest_wait_ms": 95.0,
+      "last_recorder_ms": 11.1,
+      "longest_kernel_wait_ms": 94.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 118
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2050,
+      "guest_wait_ms": 104.0,
+      "last_recorder_ms": 35.4,
+      "longest_kernel_wait_ms": 103.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 129
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2081,
+      "guest_wait_ms": 66.0,
+      "last_recorder_ms": 13.1,
+      "longest_kernel_wait_ms": 65.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 105
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2135,
+      "guest_wait_ms": 154.0,
+      "last_recorder_ms": 15.9,
+      "longest_kernel_wait_ms": 153.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 182
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2155,
+      "guest_wait_ms": 200.0,
+      "last_recorder_ms": 15.6,
+      "longest_kernel_wait_ms": 199.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 239
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2179,
+      "guest_wait_ms": 151.0,
+      "last_recorder_ms": 11.5,
+      "longest_kernel_wait_ms": 149.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 163
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2205,
+      "guest_wait_ms": 81.0,
+      "last_recorder_ms": 10.2,
+      "longest_kernel_wait_ms": 80.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 102
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2229,
+      "guest_wait_ms": 62.0,
+      "last_recorder_ms": 10.2,
+      "longest_kernel_wait_ms": 60.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 103
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2254,
+      "guest_wait_ms": 105.0,
+      "last_recorder_ms": 31.1,
+      "longest_kernel_wait_ms": 104.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 120
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2291,
+      "guest_wait_ms": 112.0,
+      "last_recorder_ms": 14.1,
+      "longest_kernel_wait_ms": 110.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 129
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2314,
+      "guest_wait_ms": 136.0,
+      "last_recorder_ms": 38.9,
+      "longest_kernel_wait_ms": 135.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 156
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2355,
+      "guest_wait_ms": 88.0,
+      "last_recorder_ms": 33.6,
+      "longest_kernel_wait_ms": 87.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 112
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2384,
+      "guest_wait_ms": 21.0,
+      "last_recorder_ms": 70.6,
+      "longest_kernel_wait_ms": 19.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 111
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2419,
+      "guest_wait_ms": 85.0,
+      "last_recorder_ms": 32.7,
+      "longest_kernel_wait_ms": 83.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 109
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2442,
+      "guest_wait_ms": 92.0,
+      "last_recorder_ms": 44.6,
+      "longest_kernel_wait_ms": 91.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 116
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2473,
+      "guest_wait_ms": 75.0,
+      "last_recorder_ms": 31.0,
+      "longest_kernel_wait_ms": 73.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 108
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2495,
+      "guest_wait_ms": 77.0,
+      "last_recorder_ms": 33.5,
+      "longest_kernel_wait_ms": 75.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 108
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2538,
+      "guest_wait_ms": 183.0,
+      "last_recorder_ms": 36.6,
+      "longest_kernel_wait_ms": 181.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 208
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2590,
+      "guest_wait_ms": 98.0,
+      "last_recorder_ms": 52.2,
+      "longest_kernel_wait_ms": 96.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 136
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000028",
+        "objects": "1"
+      },
+      "frame": 2639,
+      "guest_wait_ms": 2.0,
+      "last_recorder_ms": 118.0,
+      "longest_kernel_wait_ms": 0.2,
+      "renderer_wait_ms": 74.0,
+      "wall_ms": 113
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000028",
+        "objects": "1"
+      },
+      "frame": 2681,
+      "guest_wait_ms": 2.0,
+      "last_recorder_ms": 41.5,
+      "longest_kernel_wait_ms": 0.0,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 548
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2707,
+      "guest_wait_ms": 195.0,
+      "last_recorder_ms": 44.7,
+      "longest_kernel_wait_ms": 193.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 234
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2748,
+      "guest_wait_ms": 109.0,
+      "last_recorder_ms": 31.2,
+      "longest_kernel_wait_ms": 107.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 150
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2802,
+      "guest_wait_ms": 105.0,
+      "last_recorder_ms": 67.0,
+      "longest_kernel_wait_ms": 103.8,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 166
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2828,
+      "guest_wait_ms": 210.0,
+      "last_recorder_ms": 62.4,
+      "longest_kernel_wait_ms": 207.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 265
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2857,
+      "guest_wait_ms": 63.0,
+      "last_recorder_ms": 53.5,
+      "longest_kernel_wait_ms": 60.8,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 134
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2877,
+      "guest_wait_ms": 2.0,
+      "last_recorder_ms": 54.2,
+      "longest_kernel_wait_ms": 0.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 320
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 2978,
+      "guest_wait_ms": 46.0,
+      "last_recorder_ms": 67.3,
+      "longest_kernel_wait_ms": 43.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 106
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000028",
+        "objects": "1"
+      },
+      "frame": 2999,
+      "guest_wait_ms": 2.0,
+      "last_recorder_ms": 56.0,
+      "longest_kernel_wait_ms": 0.0,
+      "renderer_wait_ms": 54.0,
+      "wall_ms": 121
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000028",
+        "objects": "1"
+      },
+      "frame": 3018,
+      "guest_wait_ms": 2.0,
+      "last_recorder_ms": 49.4,
+      "longest_kernel_wait_ms": 0.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 354
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3055,
+      "guest_wait_ms": 125.0,
+      "last_recorder_ms": 52.9,
+      "longest_kernel_wait_ms": 123.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 191
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3100,
+      "guest_wait_ms": 87.0,
+      "last_recorder_ms": 33.6,
+      "longest_kernel_wait_ms": 86.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 119
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3145,
+      "guest_wait_ms": 93.0,
+      "last_recorder_ms": 34.8,
+      "longest_kernel_wait_ms": 92.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 128
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3200,
+      "guest_wait_ms": 102.0,
+      "last_recorder_ms": 34.3,
+      "longest_kernel_wait_ms": 101.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 131
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3247,
+      "guest_wait_ms": 86.0,
+      "last_recorder_ms": 29.5,
+      "longest_kernel_wait_ms": 85.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 111
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3325,
+      "guest_wait_ms": 113.0,
+      "last_recorder_ms": 35.0,
+      "longest_kernel_wait_ms": 112.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 148
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3341,
+      "guest_wait_ms": 128.0,
+      "last_recorder_ms": 30.6,
+      "longest_kernel_wait_ms": 127.2,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 156
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3367,
+      "guest_wait_ms": 131.0,
+      "last_recorder_ms": 32.1,
+      "longest_kernel_wait_ms": 130.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 156
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3423,
+      "guest_wait_ms": 106.0,
+      "last_recorder_ms": 33.7,
+      "longest_kernel_wait_ms": 104.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 133
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3451,
+      "guest_wait_ms": 705.0,
+      "last_recorder_ms": 720.4,
+      "longest_kernel_wait_ms": 704.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 730
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3513,
+      "guest_wait_ms": 129.0,
+      "last_recorder_ms": 27.4,
+      "longest_kernel_wait_ms": 127.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 160
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3533,
+      "guest_wait_ms": 12.0,
+      "last_recorder_ms": 180.4,
+      "longest_kernel_wait_ms": 11.2,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 199
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3553,
+      "guest_wait_ms": 423.0,
+      "last_recorder_ms": 467.7,
+      "longest_kernel_wait_ms": 421.7,
+      "renderer_wait_ms": 10.0,
+      "wall_ms": 466
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3577,
+      "guest_wait_ms": 4.0,
+      "last_recorder_ms": 227.7,
+      "longest_kernel_wait_ms": 3.9,
+      "renderer_wait_ms": 180.0,
+      "wall_ms": 225
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3594,
+      "guest_wait_ms": 172.0,
+      "last_recorder_ms": 49.0,
+      "longest_kernel_wait_ms": 170.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 198
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3618,
+      "guest_wait_ms": 136.0,
+      "last_recorder_ms": 45.6,
+      "longest_kernel_wait_ms": 135.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 162
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3650,
+      "guest_wait_ms": 180.0,
+      "last_recorder_ms": 38.7,
+      "longest_kernel_wait_ms": 179.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 199
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000028",
+        "objects": "1"
+      },
+      "frame": 3686,
+      "guest_wait_ms": 1.0,
+      "last_recorder_ms": 42.6,
+      "longest_kernel_wait_ms": 0.0,
+      "renderer_wait_ms": 5.0,
+      "wall_ms": 619
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3732,
+      "guest_wait_ms": 133.0,
+      "last_recorder_ms": 13.6,
+      "longest_kernel_wait_ms": 132.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 145
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3756,
+      "guest_wait_ms": 75.0,
+      "last_recorder_ms": 20.6,
+      "longest_kernel_wait_ms": 74.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 106
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3787,
+      "guest_wait_ms": 112.0,
+      "last_recorder_ms": 17.7,
+      "longest_kernel_wait_ms": 110.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 124
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3812,
+      "guest_wait_ms": 160.0,
+      "last_recorder_ms": 17.2,
+      "longest_kernel_wait_ms": 158.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 188
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3832,
+      "guest_wait_ms": 150.0,
+      "last_recorder_ms": 16.9,
+      "longest_kernel_wait_ms": 148.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 173
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3875,
+      "guest_wait_ms": 155.0,
+      "last_recorder_ms": 15.4,
+      "longest_kernel_wait_ms": 154.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 169
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3906,
+      "guest_wait_ms": 97.0,
+      "last_recorder_ms": 28.1,
+      "longest_kernel_wait_ms": 96.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 111
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3934,
+      "guest_wait_ms": 159.0,
+      "last_recorder_ms": 50.5,
+      "longest_kernel_wait_ms": 158.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 184
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3957,
+      "guest_wait_ms": 120.0,
+      "last_recorder_ms": 26.5,
+      "longest_kernel_wait_ms": 118.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 152
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 3981,
+      "guest_wait_ms": 66.0,
+      "last_recorder_ms": 30.6,
+      "longest_kernel_wait_ms": 65.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 101
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4013,
+      "guest_wait_ms": 174.0,
+      "last_recorder_ms": 33.8,
+      "longest_kernel_wait_ms": 173.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 208
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4029,
+      "guest_wait_ms": 142.0,
+      "last_recorder_ms": 33.3,
+      "longest_kernel_wait_ms": 141.0,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 176
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4079,
+      "guest_wait_ms": 97.0,
+      "last_recorder_ms": 35.1,
+      "longest_kernel_wait_ms": 96.2,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 125
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4199,
+      "guest_wait_ms": 4.0,
+      "last_recorder_ms": 111.3,
+      "longest_kernel_wait_ms": 3.6,
+      "renderer_wait_ms": 62.0,
+      "wall_ms": 105
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4228,
+      "guest_wait_ms": 253.0,
+      "last_recorder_ms": 26.9,
+      "longest_kernel_wait_ms": 251.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 282
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4307,
+      "guest_wait_ms": 154.0,
+      "last_recorder_ms": 49.7,
+      "longest_kernel_wait_ms": 152.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 201
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000028",
+        "objects": "1"
+      },
+      "frame": 4317,
+      "guest_wait_ms": 1.0,
+      "last_recorder_ms": 911.2,
+      "longest_kernel_wait_ms": 0.1,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 914
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4357,
+      "guest_wait_ms": 97.0,
+      "last_recorder_ms": 38.3,
+      "longest_kernel_wait_ms": 95.8,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 144
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4415,
+      "guest_wait_ms": 596.0,
+      "last_recorder_ms": 628.8,
+      "longest_kernel_wait_ms": 595.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 642
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4438,
+      "guest_wait_ms": 79.0,
+      "last_recorder_ms": 105.8,
+      "longest_kernel_wait_ms": 77.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 120
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4522,
+      "guest_wait_ms": 193.0,
+      "last_recorder_ms": 45.4,
+      "longest_kernel_wait_ms": 192.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 224
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4559,
+      "guest_wait_ms": 6.0,
+      "last_recorder_ms": 115.8,
+      "longest_kernel_wait_ms": 4.2,
+      "renderer_wait_ms": 73.0,
+      "wall_ms": 110
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4582,
+      "guest_wait_ms": 199.0,
+      "last_recorder_ms": 45.0,
+      "longest_kernel_wait_ms": 197.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 230
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4631,
+      "guest_wait_ms": 142.0,
+      "last_recorder_ms": 46.6,
+      "longest_kernel_wait_ms": 140.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 189
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4649,
+      "guest_wait_ms": 117.0,
+      "last_recorder_ms": 50.0,
+      "longest_kernel_wait_ms": 115.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 173
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4678,
+      "guest_wait_ms": 125.0,
+      "last_recorder_ms": 112.0,
+      "longest_kernel_wait_ms": 123.9,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 170
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4713,
+      "guest_wait_ms": 77.0,
+      "last_recorder_ms": 49.9,
+      "longest_kernel_wait_ms": 75.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 128
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4738,
+      "guest_wait_ms": 81.0,
+      "last_recorder_ms": 68.2,
+      "longest_kernel_wait_ms": 80.0,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 135
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4757,
+      "guest_wait_ms": 64.0,
+      "last_recorder_ms": 117.2,
+      "longest_kernel_wait_ms": 60.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 122
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4799,
+      "guest_wait_ms": 16.0,
+      "last_recorder_ms": 110.6,
+      "longest_kernel_wait_ms": 14.4,
+      "renderer_wait_ms": 54.0,
+      "wall_ms": 106
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4829,
+      "guest_wait_ms": 101.0,
+      "last_recorder_ms": 31.1,
+      "longest_kernel_wait_ms": 100.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 138
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4847,
+      "guest_wait_ms": 12.0,
+      "last_recorder_ms": 51.6,
+      "longest_kernel_wait_ms": 10.2,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 591
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4863,
+      "guest_wait_ms": 1.0,
+      "last_recorder_ms": 61.5,
+      "longest_kernel_wait_ms": 0.2,
+      "renderer_wait_ms": 227.0,
+      "wall_ms": 291
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4880,
+      "guest_wait_ms": 47.0,
+      "last_recorder_ms": 56.8,
+      "longest_kernel_wait_ms": 45.8,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 111
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 4915,
+      "guest_wait_ms": 89.0,
+      "last_recorder_ms": 46.4,
+      "longest_kernel_wait_ms": 87.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 141
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5039,
+      "guest_wait_ms": 8.0,
+      "last_recorder_ms": 122.9,
+      "longest_kernel_wait_ms": 7.8,
+      "renderer_wait_ms": 58.0,
+      "wall_ms": 106
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5057,
+      "guest_wait_ms": 63.0,
+      "last_recorder_ms": 43.8,
+      "longest_kernel_wait_ms": 60.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 120
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5089,
+      "guest_wait_ms": 43.0,
+      "last_recorder_ms": 48.4,
+      "longest_kernel_wait_ms": 41.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 106
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5152,
+      "guest_wait_ms": 3.0,
+      "last_recorder_ms": 701.4,
+      "longest_kernel_wait_ms": 1.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 704
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5178,
+      "guest_wait_ms": 67.0,
+      "last_recorder_ms": 76.1,
+      "longest_kernel_wait_ms": 65.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 136
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5217,
+      "guest_wait_ms": 133.0,
+      "last_recorder_ms": 46.5,
+      "longest_kernel_wait_ms": 131.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 177
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5238,
+      "guest_wait_ms": 132.0,
+      "last_recorder_ms": 44.0,
+      "longest_kernel_wait_ms": 130.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 174
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5256,
+      "guest_wait_ms": 69.0,
+      "last_recorder_ms": 57.7,
+      "longest_kernel_wait_ms": 66.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 133
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000028",
+        "objects": "1"
+      },
+      "frame": 5279,
+      "guest_wait_ms": 2.0,
+      "last_recorder_ms": 56.4,
+      "longest_kernel_wait_ms": 0.0,
+      "renderer_wait_ms": 56.0,
+      "wall_ms": 127
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5325,
+      "guest_wait_ms": 57.0,
+      "last_recorder_ms": 61.5,
+      "longest_kernel_wait_ms": 55.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 127
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5347,
+      "guest_wait_ms": 103.0,
+      "last_recorder_ms": 50.9,
+      "longest_kernel_wait_ms": 100.9,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 162
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5371,
+      "guest_wait_ms": 158.0,
+      "last_recorder_ms": 49.1,
+      "longest_kernel_wait_ms": 156.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 216
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5389,
+      "guest_wait_ms": 65.0,
+      "last_recorder_ms": 53.7,
+      "longest_kernel_wait_ms": 63.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 126
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5469,
+      "guest_wait_ms": 144.0,
+      "last_recorder_ms": 61.0,
+      "longest_kernel_wait_ms": 143.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 191
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5484,
+      "guest_wait_ms": 56.0,
+      "last_recorder_ms": 49.8,
+      "longest_kernel_wait_ms": 54.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 102
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5519,
+      "guest_wait_ms": 15.0,
+      "last_recorder_ms": 124.3,
+      "longest_kernel_wait_ms": 14.2,
+      "renderer_wait_ms": 67.0,
+      "wall_ms": 125
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5553,
+      "guest_wait_ms": 106.0,
+      "last_recorder_ms": 37.4,
+      "longest_kernel_wait_ms": 104.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 146
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5581,
+      "guest_wait_ms": 593.0,
+      "last_recorder_ms": 632.6,
+      "longest_kernel_wait_ms": 591.9,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 638
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5604,
+      "guest_wait_ms": 99.0,
+      "last_recorder_ms": 37.5,
+      "longest_kernel_wait_ms": 98.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 128
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5638,
+      "guest_wait_ms": 142.0,
+      "last_recorder_ms": 94.2,
+      "longest_kernel_wait_ms": 140.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 166
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5658,
+      "guest_wait_ms": 93.0,
+      "last_recorder_ms": 40.4,
+      "longest_kernel_wait_ms": 92.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 120
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5680,
+      "guest_wait_ms": 114.0,
+      "last_recorder_ms": 28.6,
+      "longest_kernel_wait_ms": 113.1,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 143
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5753,
+      "guest_wait_ms": 144.0,
+      "last_recorder_ms": 28.4,
+      "longest_kernel_wait_ms": 141.9,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 175
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5797,
+      "guest_wait_ms": 76.0,
+      "last_recorder_ms": 32.9,
+      "longest_kernel_wait_ms": 76.0,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 107
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5870,
+      "guest_wait_ms": 77.0,
+      "last_recorder_ms": 41.5,
+      "longest_kernel_wait_ms": 76.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 104
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5912,
+      "guest_wait_ms": 79.0,
+      "last_recorder_ms": 31.9,
+      "longest_kernel_wait_ms": 78.0,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 104
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 5989,
+      "guest_wait_ms": 66.0,
+      "last_recorder_ms": 33.1,
+      "longest_kernel_wait_ms": 64.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 103
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6016,
+      "guest_wait_ms": 92.0,
+      "last_recorder_ms": 43.8,
+      "longest_kernel_wait_ms": 91.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 126
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6068,
+      "guest_wait_ms": 100.0,
+      "last_recorder_ms": 32.8,
+      "longest_kernel_wait_ms": 98.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 127
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6093,
+      "guest_wait_ms": 74.0,
+      "last_recorder_ms": 32.6,
+      "longest_kernel_wait_ms": 72.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 111
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6143,
+      "guest_wait_ms": 95.0,
+      "last_recorder_ms": 38.7,
+      "longest_kernel_wait_ms": 93.8,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 126
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6163,
+      "guest_wait_ms": 105.0,
+      "last_recorder_ms": 33.6,
+      "longest_kernel_wait_ms": 103.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 136
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6190,
+      "guest_wait_ms": 13.0,
+      "last_recorder_ms": 37.6,
+      "longest_kernel_wait_ms": 11.9,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 105
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6233,
+      "guest_wait_ms": 133.0,
+      "last_recorder_ms": 34.1,
+      "longest_kernel_wait_ms": 132.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 170
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6264,
+      "guest_wait_ms": 94.0,
+      "last_recorder_ms": 23.5,
+      "longest_kernel_wait_ms": 91.9,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 121
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6285,
+      "guest_wait_ms": 78.0,
+      "last_recorder_ms": 25.3,
+      "longest_kernel_wait_ms": 76.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 108
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6351,
+      "guest_wait_ms": 93.0,
+      "last_recorder_ms": 35.1,
+      "longest_kernel_wait_ms": 92.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 140
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6401,
+      "guest_wait_ms": 82.0,
+      "last_recorder_ms": 34.5,
+      "longest_kernel_wait_ms": 81.8,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 123
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6451,
+      "guest_wait_ms": 149.0,
+      "last_recorder_ms": 45.7,
+      "longest_kernel_wait_ms": 146.8,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 199
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6479,
+      "guest_wait_ms": 4.0,
+      "last_recorder_ms": 118.3,
+      "longest_kernel_wait_ms": 3.4,
+      "renderer_wait_ms": 52.0,
+      "wall_ms": 103
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6540,
+      "guest_wait_ms": 4.0,
+      "last_recorder_ms": 45.7,
+      "longest_kernel_wait_ms": 2.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 142
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6583,
+      "guest_wait_ms": 69.0,
+      "last_recorder_ms": 49.6,
+      "longest_kernel_wait_ms": 67.8,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 117
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6599,
+      "guest_wait_ms": 2.0,
+      "last_recorder_ms": 41.5,
+      "longest_kernel_wait_ms": 0.1,
+      "renderer_wait_ms": 73.0,
+      "wall_ms": 121
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6641,
+      "guest_wait_ms": 125.0,
+      "last_recorder_ms": 42.0,
+      "longest_kernel_wait_ms": 124.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 175
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6745,
+      "guest_wait_ms": 17.0,
+      "last_recorder_ms": 90.2,
+      "longest_kernel_wait_ms": 15.2,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 106
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6781,
+      "guest_wait_ms": 128.0,
+      "last_recorder_ms": 34.5,
+      "longest_kernel_wait_ms": 127.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 162
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6839,
+      "guest_wait_ms": 8.0,
+      "last_recorder_ms": 124.0,
+      "longest_kernel_wait_ms": 8.1,
+      "renderer_wait_ms": 56.0,
+      "wall_ms": 101
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6854,
+      "guest_wait_ms": 154.0,
+      "last_recorder_ms": 49.2,
+      "longest_kernel_wait_ms": 152.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 192
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6876,
+      "guest_wait_ms": 71.0,
+      "last_recorder_ms": 42.7,
+      "longest_kernel_wait_ms": 69.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 111
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6899,
+      "guest_wait_ms": 128.0,
+      "last_recorder_ms": 46.3,
+      "longest_kernel_wait_ms": 127.0,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 169
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6938,
+      "guest_wait_ms": 83.0,
+      "last_recorder_ms": 46.9,
+      "longest_kernel_wait_ms": 82.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 117
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 6973,
+      "guest_wait_ms": 70.0,
+      "last_recorder_ms": 34.6,
+      "longest_kernel_wait_ms": 69.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 106
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 7026,
+      "guest_wait_ms": 111.0,
+      "last_recorder_ms": 39.4,
+      "longest_kernel_wait_ms": 109.8,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 146
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 7079,
+      "guest_wait_ms": 57.0,
+      "last_recorder_ms": 113.8,
+      "longest_kernel_wait_ms": 55.3,
+      "renderer_wait_ms": 15.0,
+      "wall_ms": 113
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 7121,
+      "guest_wait_ms": 91.0,
+      "last_recorder_ms": 36.7,
+      "longest_kernel_wait_ms": 89.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 130
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 7162,
+      "guest_wait_ms": 85.0,
+      "last_recorder_ms": 46.7,
+      "longest_kernel_wait_ms": 84.8,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 120
+    },
+    {
+      "detail": {
+        "caller": "82A1A488",
+        "first": "Semaphore/F8000030",
+        "objects": "1"
+      },
+      "frame": 7189,
+      "guest_wait_ms": 85.0,
+      "last_recorder_ms": 34.8,
+      "longest_kernel_wait_ms": 83.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 123
+    }
+  ],
+  "sampled_signals": {
+    "F8000030/F8000024/?": 104
+  },
+  "schema": 1,
+  "session": "log016-rua",
+  "signal_drops_whole_log": null,
+  "slow_captures": [],
+  "slow_textures": [
+    {
+      "bytes": "5586944",
+      "conversion-step-us": "776",
+      "converted": "true",
+      "font": "3",
+      "format": "2",
+      "generation": "5001",
+      "handle": "D8FFC2F0",
+      "mips": "0-4",
+      "size": "2048x2048",
+      "stage": "0",
+      "tiled": "false",
+      "wall_us": 6292
+    },
+    {
+      "bytes": "696320",
+      "conversion-step-us": "3538",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "5907",
+      "handle": "DD63CB20",
+      "mips": "0-3",
+      "size": "256x256",
+      "stage": "6",
+      "tiled": "true",
+      "wall_us": 4618
+    },
+    {
+      "bytes": "696320",
+      "conversion-step-us": "502524",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "5923",
+      "handle": "DD63CB20",
+      "mips": "0-3",
+      "size": "256x256",
+      "stage": "6",
+      "tiled": "true",
+      "wall_us": 503087
+    },
+    {
+      "bytes": "10752",
+      "conversion-step-us": "4086",
+      "converted": "true",
+      "font": "0",
+      "format": "18",
+      "generation": "7197",
+      "handle": "CEC7E810",
+      "mips": "0-2",
+      "size": "128x128",
+      "stage": "0",
+      "tiled": "true",
+      "wall_us": 4122
+    },
+    {
+      "bytes": "5586944",
+      "conversion-step-us": "889",
+      "converted": "true",
+      "font": "3",
+      "format": "2",
+      "generation": "12831",
+      "handle": "D8FFC2F0",
+      "mips": "0-4",
+      "size": "2048x2048",
+      "stage": "0",
+      "tiled": "false",
+      "wall_us": 5075
+    },
+    {
+      "bytes": "696320",
+      "conversion-step-us": "6015",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "14559",
+      "handle": "DD63CB20",
+      "mips": "0-3",
+      "size": "256x256",
+      "stage": "6",
+      "tiled": "true",
+      "wall_us": 6357
+    },
+    {
+      "bytes": "10752",
+      "conversion-step-us": "630177",
+      "converted": "true",
+      "font": "0",
+      "format": "18",
+      "generation": "18626",
+      "handle": "CE45A5F0",
+      "mips": "0-2",
+      "size": "128x128",
+      "stage": "0",
+      "tiled": "true",
+      "wall_us": 630219
+    },
+    {
+      "bytes": "696320",
+      "conversion-step-us": "1946",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "19210",
+      "handle": "DD63CB20",
+      "mips": "0-3",
+      "size": "256x256",
+      "stage": "6",
+      "tiled": "true",
+      "wall_us": 4216
+    },
+    {
+      "bytes": "5586944",
+      "conversion-step-us": "767",
+      "converted": "true",
+      "font": "3",
+      "format": "2",
+      "generation": "20713",
+      "handle": "D8FFC2F0",
+      "mips": "0-4",
+      "size": "2048x2048",
+      "stage": "0",
+      "tiled": "false",
+      "wall_us": 6153
+    },
+    {
+      "bytes": "524288",
+      "conversion-step-us": "2174",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "21427",
+      "handle": "DD63CB20",
+      "mips": "0-0",
+      "size": "256x256",
+      "stage": "0",
+      "tiled": "true",
+      "wall_us": 7291
+    },
+    {
+      "bytes": "460800",
+      "conversion-step-us": "167029",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "21498",
+      "handle": "DD63CAE0",
+      "mips": "0-0",
+      "size": "320x180",
+      "stage": "1",
+      "tiled": "true",
+      "wall_us": 167317
+    },
+    {
+      "bytes": "696320",
+      "conversion-step-us": "2185",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "21865",
+      "handle": "DD63CB20",
+      "mips": "0-3",
+      "size": "256x256",
+      "stage": "6",
+      "tiled": "true",
+      "wall_us": 6679
+    },
+    {
+      "bytes": "696320",
+      "conversion-step-us": "26221",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "23621",
+      "handle": "DD63CB20",
+      "mips": "0-3",
+      "size": "256x256",
+      "stage": "6",
+      "tiled": "true",
+      "wall_us": 26598
+    },
+    {
+      "bytes": "460800",
+      "conversion-step-us": "4276",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "23722",
+      "handle": "DD63CAE0",
+      "mips": "0-0",
+      "size": "320x180",
+      "stage": "1",
+      "tiled": "true",
+      "wall_us": 4535
+    },
+    {
+      "bytes": "696320",
+      "conversion-step-us": "1299",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "24285",
+      "handle": "DD63CB20",
+      "mips": "0-3",
+      "size": "256x256",
+      "stage": "6",
+      "tiled": "true",
+      "wall_us": 4854
+    },
+    {
+      "bytes": "5586944",
+      "conversion-step-us": "804",
+      "converted": "true",
+      "font": "1",
+      "format": "2",
+      "generation": "24503",
+      "handle": "D8FFC2B0",
+      "mips": "0-4",
+      "size": "2048x2048",
+      "stage": "0",
+      "tiled": "false",
+      "wall_us": 4937
+    },
+    {
+      "bytes": "696320",
+      "conversion-step-us": "117533",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "28346",
+      "handle": "DD63CB20",
+      "mips": "0-3",
+      "size": "256x256",
+      "stage": "6",
+      "tiled": "true",
+      "wall_us": 117876
+    }
+  ],
+  "span": {
+    "first": 1800,
+    "last": 7200,
+    "seconds": 300.061
+  },
+  "startup": {
+    "config": "/data/LibertyRecomp/native.toml",
+    "draw-distance": "0.450000",
+    "dynamic-lod": "true",
+    "flight": "false",
+    "gpu-capture-frame": "0",
+    "legacy-draw-diag": "false",
+    "min-factor": "0.800000",
+    "present": "true",
+    "shadow-min-indices": "300",
+    "timed-multiwait": "true",
+    "tutorial-backdrop": "true"
+  },
+  "startup_changes": [],
+  "waits": {
+    "audio": {
+      "reported_seconds": 300.0,
+      "sites": {
+        "82191100/cs-spin": 0,
+        "82191178/Event": 295672
+      },
+      "total_ms": 295687
+    },
+    "audio-mix": {
+      "reported_seconds": 300.0,
+      "sites": {
+        "8218EF0C/Event": 119,
+        "8218EF0C/cs-spin": 20,
+        "82190A28/Event": 43798
+      },
+      "total_ms": 43939
+    },
+    "main": {
+      "reported_seconds": 300.0,
+      "sites": {
+        "822BA858/Event": 320,
+        "8285D2EC/Event": 5,
+        "8285FF84/Event": 326,
+        "829115E0/Event": 88,
+        "82A1300C/Event": 58890,
+        "82A1A488/Semaphore": 72586
+      },
+      "total_ms": 132212
+    },
+    "render": {
+      "reported_seconds": 300.0,
+      "sites": {
+        "82A1A488/Semaphore": 67061
+      },
+      "total_ms": 67061
+    }
+  }
+}
