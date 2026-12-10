@@ -17,6 +17,22 @@ Playable, not yet smooth. From the start of a new game to Roman's apartment it
 runs at 20-25 FPS while driving and 17-20 in busy streets, with sound that is
 clean in cutscenes and slightly slow in busy driving.
 
+## PS4 Slim development checkpoint (v3.35)
+
+This branch also targets the base PS4 and PS4 Slim. The current checkpoint
+adds renderer, memory, audio and synchronization experiments, plus lightweight
+benchmark automation. It is **not a stable 20 FPS release**: the v3.34 console
+session averaged approximately 14.7 producer FPS, and the v3.35 diagnostic
+runtime still needs hardware validation. Display presents are not unique game
+frames. The earlier PS4 Pro results below describe the upstream checkpoint,
+not the current Slim build.
+
+See [PS4 Slim development tools](perf/README.md) and the
+[experiment log](perf/experimentos.md) for reproducible measurement, known
+regressions, build manifests and attribution. Developer diagnostics are opt-in;
+never expose the console FTP service publicly. No packages, game data, console
+captures or machine-specific configuration are added by this checkpoint.
+
 ## What has been tested
 
 On one PS4 Pro (firmware 9.60, GoldHEN, boost mode), USA disc with Title Update 8:
@@ -183,6 +199,10 @@ The build history, with the measurement behind each change, is in
 - **[Mesa](https://mesa3d.org)** (RADV), the
   **[OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain)**
   and **[GoldHEN](https://github.com/GoldHEN/GoldHEN)**.
+- **[plastikman/gta4-ps4](https://github.com/plastikman/gta4-ps4)**, the upstream
+  PS4 port. Selected integrations from **ronansonir-a11y**, **CaptainTuckerRvB**
+  and **Intar1990-cell** are documented with revisions in the
+  [experiment log](perf/experimentos.md).
 - [PS4Liberty](https://github.com/iHaiDeeZ/PS4Liberty), an earlier PS4 port on
   the same stack, was a useful reference.
 

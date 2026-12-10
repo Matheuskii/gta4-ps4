@@ -1,0 +1,33 @@
+{
+  "build": "slim-v3.34-structural",
+  "base": "v3.33 control",
+  "status": "built and host-validated; console pending",
+  "pkg": {
+    "path": "/workspaces/gta4-ps4/out/slim-v3.34-structural/GTA4.pkg",
+    "bytes": 150470656,
+    "sha256": "f098da3d39faf28f8368bbe57d05a264e7781b57be1e2d5326f5c317bb6b1c47"
+  },
+  "elf": {
+    "path": "/workspaces/ps4-work/slim-v3.34-structural/package-final/gta4.elf",
+    "bytes": 160622432,
+    "sha256": "09ff617d6c515bbc3833d5023464b5924b40026ed9fe37f2c8df50e131d0ed76"
+  },
+  "eboot": {
+    "path": "/workspaces/ps4-work/build/glue/gta4-recomp/eboot.bin",
+    "bytes": 141772608,
+    "sha256": "a5e4ecd956f4eb4d901847e5006068e7354a9df62e8095c6158a88c72583430f"
+  },
+  "native_toml": {
+    "path": "/workspaces/gta4-ps4/out/slim-v3.34-structural/native.toml",
+    "bytes": 4927,
+    "sha256": "8e127e3687f7cfbcfe9073dc233332f53c01a5167d4996c379952582f962d17c"
+  },
+  "build_steps": 9,
+  "pkg_checks": 28,
+  "game_free_entries": 29,
+  "python_tests": 42,
+  "bindings_modeled": 16000000,
+  "xma_loop_cases": 100000,
+  "mdct_cases": 16384,
+  "synthetic_xma_frames": 768
+}

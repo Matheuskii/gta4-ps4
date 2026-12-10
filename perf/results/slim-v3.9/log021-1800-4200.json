@@ -1,0 +1,1974 @@
+{
+  "audio": {
+    "gaps": 3165,
+    "longest_gap_blocks": 345,
+    "max_mixer_us": 1843923,
+    "silent_blocks": 9737,
+    "windows": 12
+  },
+  "build": "slim-v3.9",
+  "cache": "unknown",
+  "fps": 19.608163532083857,
+  "frame_cpu": {
+    "guest-render": {
+      "cpu-sum-us": 76838371,
+      "ordinary-count": 2255,
+      "over100-count": 49,
+      "over100-cpu-sum-us": 4504033,
+      "over100-wall-sum-us": 10855218,
+      "wall-sum-us": 106142860
+    },
+    "recorder": {
+      "cpu-sum-us": 80669064,
+      "ordinary-count": 2280,
+      "over100-count": 24,
+      "over100-cpu-sum-us": 6270224,
+      "over100-wall-sum-us": 6803450,
+      "wall-sum-us": 91120642
+    }
+  },
+  "frame_windows": {
+    "legacy": {
+      "first_end": 1800,
+      "last_end": 4200,
+      "median_of_p50_ms": 42.769,
+      "median_of_p95_ms": 77.36,
+      "over100": 46,
+      "over50": null,
+      "samples": 2304,
+      "windows": 9
+    },
+    "pacing": {
+      "first_end": 2048,
+      "last_end": 4096,
+      "median_of_p50_ms": 47.278,
+      "median_of_p95_ms": 73.206,
+      "over100": 50,
+      "over50": 916,
+      "samples": 2304,
+      "windows": 9
+    }
+  },
+  "log_sha256": "3caed7d657af83cfc7c9e2857c16e098f5570869d1d231f6ce14f2ef9dec6f2f",
+  "pacing_fps": 19.6785803825397,
+  "producer_events": [
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "203",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "2047",
+      "objects": "1",
+      "preceding-wait": "F8000FF4",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "200",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "103252us",
+      "type": "8",
+      "wait-caller": "82A1A488",
+      "wait-us": "102682"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "279",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "2128",
+      "objects": "1",
+      "preceding-wait": "F8000FF4",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "269",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "109462us",
+      "type": "8",
+      "wait-caller": "82A1A488",
+      "wait-us": "88384"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "223",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "2205",
+      "objects": "1",
+      "preceding-wait": "F8000FF4",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "219",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "102298us",
+      "type": "8",
+      "wait-caller": "82A1A488",
+      "wait-us": "102994"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "232",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "2285",
+      "objects": "1",
+      "preceding-wait": "F8000FF4",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "194",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "126414us",
+      "type": "8",
+      "wait-caller": "82A1A488",
+      "wait-us": "126388"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "6736",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "2419",
+      "objects": "16",
+      "preceding-wait": "F8000878",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "6338",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "970717us",
+      "type": "2",
+      "wait-caller": "82A1300C",
+      "wait-us": "965647"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "330",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "2420",
+      "objects": "1",
+      "preceding-wait": "F8000FF4",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "269",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "840576us",
+      "type": "8",
+      "wait-caller": "82A1A488",
+      "wait-us": "836594"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "722831",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "2741",
+      "objects": "6",
+      "preceding-wait": "F8000878",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "698740",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "503812us",
+      "type": "2",
+      "wait-caller": "82A1300C",
+      "wait-us": "1876"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "423",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "2758",
+      "objects": "1",
+      "preceding-wait": "F8000FF4",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "358",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "132545us",
+      "type": "8",
+      "wait-caller": "82A1A488",
+      "wait-us": "129712"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "312",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "2851",
+      "objects": "1",
+      "preceding-wait": "F8000FF4",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "324",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "112486us",
+      "type": "8",
+      "wait-caller": "82A1A488",
+      "wait-us": "112821"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "304",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "2960",
+      "objects": "1",
+      "preceding-wait": "F8000FF4",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "244",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "123442us",
+      "type": "8",
+      "wait-caller": "82A1A488",
+      "wait-us": "123919"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "270914",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "3017",
+      "objects": "20",
+      "preceding-wait": "F8000878",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "268441",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "255165us",
+      "type": "2",
+      "wait-caller": "82A1300C",
+      "wait-us": "7840"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "354",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "3441",
+      "objects": "1",
+      "preceding-wait": "F8000FF4",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "317",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "119506us",
+      "type": "8",
+      "wait-caller": "82A1A488",
+      "wait-us": "119447"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "395",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "3638",
+      "objects": "1",
+      "preceding-wait": "F8000FF4",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "357",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "123725us",
+      "type": "8",
+      "wait-caller": "82A1A488",
+      "wait-us": "114869"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "343",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "3694",
+      "objects": "1",
+      "preceding-wait": "F8000FF4",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "324",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "128541us",
+      "type": "8",
+      "wait-caller": "82A1A488",
+      "wait-us": "128492"
+    },
+    {
+      "caller": "82A12F60",
+      "ended-before-signal-us": "309",
+      "guest-thread": "F8000024",
+      "handle": "F8000030",
+      "last-present": "3739",
+      "objects": "1",
+      "preceding-wait": "F8000FF4",
+      "previous-count": "0",
+      "producer-cpu-since-wait-us": "312",
+      "producer-site": "821B59BC",
+      "release-count": "1",
+      "render-wait-at-release": "116491us",
+      "type": "8",
+      "wait-caller": "82A1A488",
+      "wait-us": "116490"
+    }
+  ],
+  "profile": null,
+  "profile_changes_from_reference": [],
+  "recorder_stalls": {
+    "2398": {
+      "busy_us": 100101,
+      "cpu_us": 95182,
+      "fence_us": 1,
+      "image_us": 1,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 100101
+    },
+    "2418": {
+      "busy_us": 988181,
+      "cpu_us": 871604,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 988181
+    },
+    "2419": {
+      "busy_us": 895742,
+      "cpu_us": 885683,
+      "fence_us": 1,
+      "image_us": 1,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 895742
+    },
+    "2518": {
+      "busy_us": 104556,
+      "cpu_us": 96030,
+      "fence_us": 1,
+      "image_us": 3,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 104556
+    },
+    "2564": {
+      "busy_us": 255356,
+      "cpu_us": 246585,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 255356
+    },
+    "2701": {
+      "busy_us": 123753,
+      "cpu_us": 116001,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 123753
+    },
+    "2740": {
+      "busy_us": 229677,
+      "cpu_us": 189404,
+      "fence_us": 0,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 229677
+    },
+    "2741": {
+      "busy_us": 558832,
+      "cpu_us": 547595,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 558832
+    },
+    "2864": {
+      "busy_us": 255792,
+      "cpu_us": 49919,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 255792
+    },
+    "2878": {
+      "busy_us": 123354,
+      "cpu_us": 113729,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 123354
+    },
+    "2934": {
+      "busy_us": 854274,
+      "cpu_us": 830449,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 854274
+    },
+    "2998": {
+      "busy_us": 104604,
+      "cpu_us": 100661,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 104604
+    },
+    "3016": {
+      "busy_us": 312273,
+      "cpu_us": 307469,
+      "fence_us": 1,
+      "image_us": 1,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 312273
+    },
+    "3350": {
+      "busy_us": 179765,
+      "cpu_us": 172480,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 179765
+    },
+    "3593": {
+      "busy_us": 635239,
+      "cpu_us": 628336,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 1,
+      "wall_us": 635239
+    },
+    "3718": {
+      "busy_us": 108776,
+      "cpu_us": 101797,
+      "fence_us": 1,
+      "image_us": 1,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 108776
+    },
+    "3838": {
+      "busy_us": 108401,
+      "cpu_us": 98883,
+      "fence_us": 1,
+      "image_us": 3,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 108401
+    },
+    "3870": {
+      "busy_us": 122868,
+      "cpu_us": 112113,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 122868
+    },
+    "3946": {
+      "busy_us": 195244,
+      "cpu_us": 189103,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 195244
+    },
+    "3974": {
+      "busy_us": 126058,
+      "cpu_us": 121509,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 1,
+      "wall_us": 126058
+    },
+    "4078": {
+      "busy_us": 108438,
+      "cpu_us": 103563,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 108438
+    },
+    "4157": {
+      "busy_us": 242477,
+      "cpu_us": 239529,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 242477
+    },
+    "4198": {
+      "busy_us": 107487,
+      "cpu_us": 99598,
+      "fence_us": 1,
+      "image_us": 0,
+      "pacer_us": 0,
+      "skipped": 0,
+      "wall_us": 107487
+    }
+  },
+  "reference_build": {
+    "build": "slim-v3.9",
+    "elf_build_id": null,
+    "profile_values": {
+      "gta4_draw_distance_scale": 0.45,
+      "gta4_dynamic_draw_distance": true,
+      "gta4_dynamic_draw_distance_min": 0.8,
+      "gta4_fps_guard": 0,
+      "gta4_frame_limit": 30,
+      "gta4_motion_blur": false,
+      "gta4_native_anti_aliasing": "fxaa",
+      "gta4_native_frame_timeline": false,
+      "gta4_native_gpu_detile": false,
+      "gta4_native_shadow_interval": 1,
+      "gta4_native_shadow_min_indices": 300,
+      "gta4_native_texture_memory_limit_mb": 384,
+      "gta4_parked_car_density_scale": 0.35,
+      "gta4_ped_density_scale": 0.35,
+      "gta4_ps4_trace": false,
+      "gta4_reflection_resolution": "original",
+      "gta4_scenario_ped_density_scale": 0.5,
+      "gta4_shadow_cascade_count": 2,
+      "gta4_shadow_distance_scale": 1.0,
+      "gta4_shadow_map_base_size": 256,
+      "gta4_traffic_density_scale": 0.35,
+      "guest_cache_device": false,
+      "log_level": "warn",
+      "ps4_capture_split": false,
+      "ps4_cpu_sampler": false,
+      "ps4_fps_counter": true,
+      "ps4_frame_pacing_stats": true,
+      "ps4_gpu_arena_mib": 1536,
+      "ps4_gpu_capture_frame": 0,
+      "ps4_help_backdrop": true,
+      "ps4_legacy_draw_diagnostics": false,
+      "ps4_semaphore_history": true,
+      "ps4_streaming_auto_trace": false,
+      "ps4_texture_stall_stats": true,
+      "ps4_timed_multiwait_events": true,
+      "ps4_trace_wait_dispatch": false,
+      "ps5_environment_reflection_every": 4,
+      "ps5_water_reflection_every": 2
+    },
+    "schema": 1,
+    "sha256": {
+      "eboot": "b5c92419e517aa65233105db78c90b2fad03cf953acbaa49c8b5de8d1fdc02cf",
+      "elf": "1b732890930d22cf244b722a6a9b455b739f1b719a6e0f668ba6514882ef2358",
+      "pkg": "11d3ed4c634a36c8bf06243def4acfdb10378fdcaa50b66c23be13e0cede6475",
+      "profile": "67f4bdddcd570538050eca1a66dba95b0e860e670787494e8b48e429679de4c9"
+    }
+  },
+  "requested_range": [
+    1800,
+    4200
+  ],
+  "route": null,
+  "sampled_hitches": [
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:17.947000",
+        "gaps": 153,
+        "longest_gap_blocks": 40,
+        "max_mixer_us": 214849,
+        "seconds": 10.002,
+        "silent_blocks": 510
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "18369",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "43271,34920,45096",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "1893",
+        "texture-reply-us": "0"
+      },
+      "frame": 1894,
+      "guest_wait_ms": 86.0,
+      "last_recorder_ms": 38.7,
+      "longest_kernel_wait_ms": 85.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 105
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:27.949000",
+        "gaps": 190,
+        "longest_gap_blocks": 16,
+        "max_mixer_us": 90178,
+        "seconds": 10.002,
+        "silent_blocks": 512
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "17083",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "37779,20380,35965",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "2047",
+        "texture-reply-us": "0"
+      },
+      "frame": 2048,
+      "guest_wait_ms": 104.0,
+      "last_recorder_ms": 16.9,
+      "longest_kernel_wait_ms": 103.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 135
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:27.949000",
+        "gaps": 190,
+        "longest_gap_blocks": 16,
+        "max_mixer_us": 90178,
+        "seconds": 10.002,
+        "silent_blocks": 512
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "7",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "20884",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "20060,25754,20803",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "2128",
+        "texture-reply-us": "0"
+      },
+      "frame": 2129,
+      "guest_wait_ms": 111.0,
+      "last_recorder_ms": 12.2,
+      "longest_kernel_wait_ms": 109.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 133
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:27.949000",
+        "gaps": 190,
+        "longest_gap_blocks": 16,
+        "max_mixer_us": 90178,
+        "seconds": 10.002,
+        "silent_blocks": 512
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "19121",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "37253,32274,61240",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "2205",
+        "texture-reply-us": "0"
+      },
+      "frame": 2206,
+      "guest_wait_ms": 103.0,
+      "last_recorder_ms": 74.1,
+      "longest_kernel_wait_ms": 102.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 123
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:37.952000",
+        "gaps": 192,
+        "longest_gap_blocks": 345,
+        "max_mixer_us": 1843923,
+        "seconds": 10.003,
+        "silent_blocks": 991
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "19912",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "43926,36035,34735",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "2285",
+        "texture-reply-us": "0"
+      },
+      "frame": 2286,
+      "guest_wait_ms": 127.0,
+      "last_recorder_ms": 46.0,
+      "longest_kernel_wait_ms": 126.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 146
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:37.952000",
+        "gaps": 192,
+        "longest_gap_blocks": 345,
+        "max_mixer_us": 1843923,
+        "seconds": 10.003,
+        "silent_blocks": 991
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "24241",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "39470,41443,30283",
+        "queue-full-us": "773",
+        "queue-lock-us": "0",
+        "recorder-frame": "2358",
+        "texture-reply-us": "0"
+      },
+      "frame": 2359,
+      "guest_wait_ms": 9.0,
+      "last_recorder_ms": 32.7,
+      "longest_kernel_wait_ms": 8.0,
+      "renderer_wait_ms": 1.0,
+      "wall_ms": 366
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:37.952000",
+        "gaps": 192,
+        "longest_gap_blocks": 345,
+        "max_mixer_us": 1843923,
+        "seconds": 10.003,
+        "silent_blocks": 991
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "24110",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "34292,29529,36647",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "2418",
+        "texture-reply-us": "0"
+      },
+      "frame": 2420,
+      "guest_wait_ms": 972.0,
+      "last_recorder_ms": 988.2,
+      "longest_kernel_wait_ms": 970.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 1005
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:37.952000",
+        "gaps": 192,
+        "longest_gap_blocks": 345,
+        "max_mixer_us": 1843923,
+        "seconds": 10.003,
+        "silent_blocks": 991
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "1",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "27803",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "29529,36647,1004597",
+        "queue-full-us": "16882",
+        "queue-lock-us": "4",
+        "recorder-frame": "2419",
+        "texture-reply-us": "0"
+      },
+      "frame": 2421,
+      "guest_wait_ms": 841.0,
+      "last_recorder_ms": 895.7,
+      "longest_kernel_wait_ms": 840.6,
+      "renderer_wait_ms": 17.0,
+      "wall_ms": 886
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:37.952000",
+        "gaps": 192,
+        "longest_gap_blocks": 345,
+        "max_mixer_us": 1843923,
+        "seconds": 10.003,
+        "silent_blocks": 991
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "25619",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "36628,40163,33624",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "2452",
+        "texture-reply-us": "0"
+      },
+      "frame": 2453,
+      "guest_wait_ms": 90.0,
+      "last_recorder_ms": 20.0,
+      "longest_kernel_wait_ms": 89.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 117
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:47.956000",
+        "gaps": 289,
+        "longest_gap_blocks": 51,
+        "max_mixer_us": 275142,
+        "seconds": 10.004,
+        "silent_blocks": 778
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "27357",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "30055,39447,27962",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "2484",
+        "texture-reply-us": "0"
+      },
+      "frame": 2485,
+      "guest_wait_ms": 75.0,
+      "last_recorder_ms": 23.7,
+      "longest_kernel_wait_ms": 74.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 103
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:47.956000",
+        "gaps": 289,
+        "longest_gap_blocks": 51,
+        "max_mixer_us": 275142,
+        "seconds": 10.004,
+        "silent_blocks": 778
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "6",
+        "first": "Semaphore/F8000028",
+        "guest-cpu-us": "22056",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "35667,30614,45559",
+        "queue-full-us": "86497",
+        "queue-lock-us": "1",
+        "recorder-frame": "2518",
+        "texture-reply-us": "0"
+      },
+      "frame": 2520,
+      "guest_wait_ms": 1.0,
+      "last_recorder_ms": 104.6,
+      "longest_kernel_wait_ms": 0.5,
+      "renderer_wait_ms": 87.0,
+      "wall_ms": 111
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:47.956000",
+        "gaps": 289,
+        "longest_gap_blocks": 51,
+        "max_mixer_us": 275142,
+        "seconds": 10.004,
+        "silent_blocks": 778
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "20",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "217460",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "46459,48971,88806",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "2563",
+        "texture-reply-us": "0"
+      },
+      "frame": 2565,
+      "guest_wait_ms": 6.0,
+      "last_recorder_ms": 89.5,
+      "longest_kernel_wait_ms": 4.0,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 226
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:58.028000",
+        "gaps": 262,
+        "longest_gap_blocks": 130,
+        "max_mixer_us": 721993,
+        "seconds": 10.072,
+        "silent_blocks": 955
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "2",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "36585",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "39224,48370,39925",
+        "queue-full-us": "75279",
+        "queue-lock-us": "0",
+        "recorder-frame": "2701",
+        "texture-reply-us": "0"
+      },
+      "frame": 2703,
+      "guest_wait_ms": 6.0,
+      "last_recorder_ms": 123.8,
+      "longest_kernel_wait_ms": 4.1,
+      "renderer_wait_ms": 75.0,
+      "wall_ms": 118
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:58.028000",
+        "gaps": 262,
+        "longest_gap_blocks": 130,
+        "max_mixer_us": 721993,
+        "seconds": 10.072,
+        "silent_blocks": 955
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000028",
+        "guest-cpu-us": "180433",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "50000,47449,54819",
+        "queue-full-us": "0",
+        "queue-lock-us": "357",
+        "recorder-frame": "2740",
+        "texture-reply-us": "0"
+      },
+      "frame": 2741,
+      "guest_wait_ms": 1.0,
+      "last_recorder_ms": 229.7,
+      "longest_kernel_wait_ms": 0.0,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 236
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:58.028000",
+        "gaps": 262,
+        "longest_gap_blocks": 130,
+        "max_mixer_us": 721993,
+        "seconds": 10.072,
+        "silent_blocks": 955
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "11",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "43052",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "47449,54819,235672",
+        "queue-full-us": "0",
+        "queue-lock-us": "2",
+        "recorder-frame": "2740",
+        "texture-reply-us": "0"
+      },
+      "frame": 2742,
+      "guest_wait_ms": 505.0,
+      "last_recorder_ms": 229.7,
+      "longest_kernel_wait_ms": 503.8,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 548
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:14:58.028000",
+        "gaps": 262,
+        "longest_gap_blocks": 130,
+        "max_mixer_us": 721993,
+        "seconds": 10.072,
+        "silent_blocks": 955
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "8",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "54587",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "66455,62282,62920",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "2851",
+        "texture-reply-us": "0"
+      },
+      "frame": 2852,
+      "guest_wait_ms": 114.0,
+      "last_recorder_ms": 45.8,
+      "longest_kernel_wait_ms": 112.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 168
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:08.074000",
+        "gaps": 258,
+        "longest_gap_blocks": 153,
+        "max_mixer_us": 843957,
+        "seconds": 10.046,
+        "silent_blocks": 848
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "4",
+        "first": "Semaphore/F8000028",
+        "guest-cpu-us": "256818",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "56156,71916,58968",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "2864",
+        "texture-reply-us": "0"
+      },
+      "frame": 2865,
+      "guest_wait_ms": 2.0,
+      "last_recorder_ms": 255.8,
+      "longest_kernel_wait_ms": 0.0,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 263
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:08.074000",
+        "gaps": 258,
+        "longest_gap_blocks": 153,
+        "max_mixer_us": 843957,
+        "seconds": 10.046,
+        "silent_blocks": 848
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "5",
+        "first": "Semaphore/F8000028",
+        "guest-cpu-us": "58529",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "66635,63698,62366",
+        "queue-full-us": "58724",
+        "queue-lock-us": "0",
+        "recorder-frame": "2879",
+        "texture-reply-us": "0"
+      },
+      "frame": 2880,
+      "guest_wait_ms": 2.0,
+      "last_recorder_ms": 56.4,
+      "longest_kernel_wait_ms": 0.2,
+      "renderer_wait_ms": 59.0,
+      "wall_ms": 120
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:08.074000",
+        "gaps": 258,
+        "longest_gap_blocks": 153,
+        "max_mixer_us": 843957,
+        "seconds": 10.046,
+        "silent_blocks": 848
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "872728",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "61076,63348,60450",
+        "queue-full-us": "15407",
+        "queue-lock-us": "0",
+        "recorder-frame": "2934",
+        "texture-reply-us": "0"
+      },
+      "frame": 2935,
+      "guest_wait_ms": 5.0,
+      "last_recorder_ms": 854.3,
+      "longest_kernel_wait_ms": 3.5,
+      "renderer_wait_ms": 15.0,
+      "wall_ms": 896
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:08.074000",
+        "gaps": 258,
+        "longest_gap_blocks": 153,
+        "max_mixer_us": 843957,
+        "seconds": 10.046,
+        "silent_blocks": 848
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "5",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "54483",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "56625,61508,58555",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "2960",
+        "texture-reply-us": "0"
+      },
+      "frame": 2961,
+      "guest_wait_ms": 125.0,
+      "last_recorder_ms": 52.7,
+      "longest_kernel_wait_ms": 123.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 179
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:08.074000",
+        "gaps": 258,
+        "longest_gap_blocks": 153,
+        "max_mixer_us": 843957,
+        "seconds": 10.046,
+        "silent_blocks": 848
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "49314",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "57834,56500,59814",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "2991",
+        "texture-reply-us": "0"
+      },
+      "frame": 2992,
+      "guest_wait_ms": 63.0,
+      "last_recorder_ms": 48.2,
+      "longest_kernel_wait_ms": 61.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 111
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:18.101000",
+        "gaps": 270,
+        "longest_gap_blocks": 57,
+        "max_mixer_us": 303738,
+        "seconds": 10.027,
+        "silent_blocks": 864
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "3",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "51764",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "56155,54957,58745",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3016",
+        "texture-reply-us": "0"
+      },
+      "frame": 3018,
+      "guest_wait_ms": 257.0,
+      "last_recorder_ms": 312.3,
+      "longest_kernel_wait_ms": 255.2,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 313
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:18.101000",
+        "gaps": 270,
+        "longest_gap_blocks": 57,
+        "max_mixer_us": 303738,
+        "seconds": 10.027,
+        "silent_blocks": 864
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "4",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "53438",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "60128,71261,65943",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3038",
+        "texture-reply-us": "0"
+      },
+      "frame": 3039,
+      "guest_wait_ms": 84.0,
+      "last_recorder_ms": 48.1,
+      "longest_kernel_wait_ms": 82.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 137
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:18.101000",
+        "gaps": 270,
+        "longest_gap_blocks": 57,
+        "max_mixer_us": 303738,
+        "seconds": 10.027,
+        "silent_blocks": 864
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "53706",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "60056,61298,57580",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3062",
+        "texture-reply-us": "0"
+      },
+      "frame": 3063,
+      "guest_wait_ms": 55.0,
+      "last_recorder_ms": 50.9,
+      "longest_kernel_wait_ms": 53.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 109
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:18.101000",
+        "gaps": 270,
+        "longest_gap_blocks": 57,
+        "max_mixer_us": 303738,
+        "seconds": 10.027,
+        "silent_blocks": 864
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "8",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "23633",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "83972,38464,39296",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3089",
+        "texture-reply-us": "0"
+      },
+      "frame": 3090,
+      "guest_wait_ms": 82.0,
+      "last_recorder_ms": 31.2,
+      "longest_kernel_wait_ms": 81.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 106
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:18.101000",
+        "gaps": 270,
+        "longest_gap_blocks": 57,
+        "max_mixer_us": 303738,
+        "seconds": 10.027,
+        "silent_blocks": 864
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "9",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "312612",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "26565,42282,35800",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3152",
+        "texture-reply-us": "0"
+      },
+      "frame": 3153,
+      "guest_wait_ms": 44.0,
+      "last_recorder_ms": 33.1,
+      "longest_kernel_wait_ms": 43.1,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 359
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:28.146000",
+        "gaps": 299,
+        "longest_gap_blocks": 28,
+        "max_mixer_us": 150242,
+        "seconds": 10.045,
+        "silent_blocks": 840
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "18900",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "35177,26949,31346",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3235",
+        "texture-reply-us": "0"
+      },
+      "frame": 3236,
+      "guest_wait_ms": 90.0,
+      "last_recorder_ms": 25.8,
+      "longest_kernel_wait_ms": 88.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 114
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:28.146000",
+        "gaps": 299,
+        "longest_gap_blocks": 28,
+        "max_mixer_us": 150242,
+        "seconds": 10.045,
+        "silent_blocks": 840
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "168337",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "63445,64937,61375",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3350",
+        "texture-reply-us": "0"
+      },
+      "frame": 3351,
+      "guest_wait_ms": 22.0,
+      "last_recorder_ms": 179.8,
+      "longest_kernel_wait_ms": 19.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 204
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:38.154000",
+        "gaps": 319,
+        "longest_gap_blocks": 20,
+        "max_mixer_us": 107432,
+        "seconds": 10.008,
+        "silent_blocks": 831
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "27817",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "50606,52036,50289",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3419",
+        "texture-reply-us": "0"
+      },
+      "frame": 3420,
+      "guest_wait_ms": 84.0,
+      "last_recorder_ms": 40.1,
+      "longest_kernel_wait_ms": 83.3,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 112
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:38.154000",
+        "gaps": 319,
+        "longest_gap_blocks": 20,
+        "max_mixer_us": 107432,
+        "seconds": 10.008,
+        "silent_blocks": 831
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "26392",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "47245,44330,51644",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3441",
+        "texture-reply-us": "0"
+      },
+      "frame": 3442,
+      "guest_wait_ms": 120.0,
+      "last_recorder_ms": 41.7,
+      "longest_kernel_wait_ms": 119.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 147
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:38.154000",
+        "gaps": 319,
+        "longest_gap_blocks": 20,
+        "max_mixer_us": 107432,
+        "seconds": 10.008,
+        "silent_blocks": 831
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "30933",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "53044,34111,32786",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3472",
+        "texture-reply-us": "0"
+      },
+      "frame": 3473,
+      "guest_wait_ms": 100.0,
+      "last_recorder_ms": 29.9,
+      "longest_kernel_wait_ms": 99.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 132
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:48.184000",
+        "gaps": 288,
+        "longest_gap_blocks": 116,
+        "max_mixer_us": 617716,
+        "seconds": 10.03,
+        "silent_blocks": 882
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "624619",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "43944,42819,51657",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3593",
+        "texture-reply-us": "0"
+      },
+      "frame": 3594,
+      "guest_wait_ms": 6.0,
+      "last_recorder_ms": 635.2,
+      "longest_kernel_wait_ms": 4.9,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 636
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:48.184000",
+        "gaps": 288,
+        "longest_gap_blocks": 116,
+        "max_mixer_us": 617716,
+        "seconds": 10.03,
+        "silent_blocks": 882
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "28303",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "43064,46826,47089",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3627",
+        "texture-reply-us": "0"
+      },
+      "frame": 3628,
+      "guest_wait_ms": 92.0,
+      "last_recorder_ms": 29.0,
+      "longest_kernel_wait_ms": 91.6,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 122
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:48.184000",
+        "gaps": 288,
+        "longest_gap_blocks": 116,
+        "max_mixer_us": 617716,
+        "seconds": 10.03,
+        "silent_blocks": 882
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "29571",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "43371,47512,48733",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3679",
+        "texture-reply-us": "0"
+      },
+      "frame": 3680,
+      "guest_wait_ms": 77.0,
+      "last_recorder_ms": 33.2,
+      "longest_kernel_wait_ms": 76.4,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 108
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:48.184000",
+        "gaps": 288,
+        "longest_gap_blocks": 116,
+        "max_mixer_us": 617716,
+        "seconds": 10.03,
+        "silent_blocks": 882
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "42317",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "51729,48952,45518",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3739",
+        "texture-reply-us": "0"
+      },
+      "frame": 3740,
+      "guest_wait_ms": 118.0,
+      "last_recorder_ms": 45.0,
+      "longest_kernel_wait_ms": 116.5,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 160
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:58.205000",
+        "gaps": 317,
+        "longest_gap_blocks": 37,
+        "max_mixer_us": 202430,
+        "seconds": 10.021,
+        "silent_blocks": 860
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "6",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "35328",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "42492,42413,42986",
+        "queue-full-us": "68787",
+        "queue-lock-us": "0",
+        "recorder-frame": "3838",
+        "texture-reply-us": "0"
+      },
+      "frame": 3840,
+      "guest_wait_ms": 4.0,
+      "last_recorder_ms": 108.4,
+      "longest_kernel_wait_ms": 2.5,
+      "renderer_wait_ms": 69.0,
+      "wall_ms": 110
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:58.205000",
+        "gaps": 317,
+        "longest_gap_blocks": 37,
+        "max_mixer_us": 202430,
+        "seconds": 10.021,
+        "silent_blocks": 860
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "39728",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "49099,48283,56884",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "3871",
+        "texture-reply-us": "0"
+      },
+      "frame": 3872,
+      "guest_wait_ms": 82.0,
+      "last_recorder_ms": 43.3,
+      "longest_kernel_wait_ms": 81.0,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 127
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:15:58.205000",
+        "gaps": 317,
+        "longest_gap_blocks": 37,
+        "max_mixer_us": 202430,
+        "seconds": 10.021,
+        "silent_blocks": 860
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "1",
+        "first": "Semaphore/F8000028",
+        "guest-cpu-us": "229405",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "58046,60937,57625",
+        "queue-full-us": "1475",
+        "queue-lock-us": "0",
+        "recorder-frame": "3946",
+        "texture-reply-us": "0"
+      },
+      "frame": 3947,
+      "guest_wait_ms": 2.0,
+      "last_recorder_ms": 195.2,
+      "longest_kernel_wait_ms": 0.0,
+      "renderer_wait_ms": 1.0,
+      "wall_ms": 234
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:16:08.241000",
+        "gaps": 328,
+        "longest_gap_blocks": 12,
+        "max_mixer_us": 62177,
+        "seconds": 10.036,
+        "silent_blocks": 866
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "92697",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "67533,54770,60553",
+        "queue-full-us": "3805",
+        "queue-lock-us": "0",
+        "recorder-frame": "3973",
+        "texture-reply-us": "0"
+      },
+      "frame": 3975,
+      "guest_wait_ms": 2.0,
+      "last_recorder_ms": 57.0,
+      "longest_kernel_wait_ms": 0.4,
+      "renderer_wait_ms": 4.0,
+      "wall_ms": 101
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:16:08.241000",
+        "gaps": 328,
+        "longest_gap_blocks": 12,
+        "max_mixer_us": 62177,
+        "seconds": 10.036,
+        "silent_blocks": 866
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "1",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "48816",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "56676,61564,56607",
+        "queue-full-us": "0",
+        "queue-lock-us": "0",
+        "recorder-frame": "4038",
+        "texture-reply-us": "0"
+      },
+      "frame": 4039,
+      "guest_wait_ms": 97.0,
+      "last_recorder_ms": 49.8,
+      "longest_kernel_wait_ms": 95.7,
+      "renderer_wait_ms": 0.0,
+      "wall_ms": 145
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:16:08.241000",
+        "gaps": 328,
+        "longest_gap_blocks": 12,
+        "max_mixer_us": 62177,
+        "seconds": 10.036,
+        "silent_blocks": 866
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000030",
+        "guest-cpu-us": "50381",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "54165,48136,63020",
+        "queue-full-us": "54662",
+        "queue-lock-us": "0",
+        "recorder-frame": "4079",
+        "texture-reply-us": "0"
+      },
+      "frame": 4080,
+      "guest_wait_ms": 2.0,
+      "last_recorder_ms": 42.8,
+      "longest_kernel_wait_ms": 0.3,
+      "renderer_wait_ms": 55.0,
+      "wall_ms": 113
+    },
+    {
+      "audio_context": {
+        "end": "2026-12-06T01:16:18.307000",
+        "gaps": 298,
+        "longest_gap_blocks": 32,
+        "max_mixer_us": 206002,
+        "seconds": 10.066,
+        "silent_blocks": 856
+      },
+      "detail": {
+        "caller": "82A1A488",
+        "capture-lock-us": "0",
+        "first": "Semaphore/F8000028",
+        "guest-cpu-us": "38183",
+        "objects": "1",
+        "poll-us": "0",
+        "prev3-us": "53625,54044,48127",
+        "queue-full-us": "193827",
+        "queue-lock-us": "0",
+        "recorder-frame": "4157",
+        "texture-reply-us": "0"
+      },
+      "frame": 4159,
+      "guest_wait_ms": 1.0,
+      "last_recorder_ms": 242.5,
+      "longest_kernel_wait_ms": 0.1,
+      "renderer_wait_ms": 194.0,
+      "wall_ms": 233
+    }
+  ],
+  "sampled_signals": {
+    "F8000030/F8000024/821B59BC": 15
+  },
+  "schema": 1,
+  "session": "log021-1800-4200",
+  "signal_drops_whole_log": null,
+  "slow_captures": [
+    {
+      "before-convert-us": "194",
+      "cleanup-us": "7",
+      "convert-cpu-us": "473",
+      "convert-wall-us": "471",
+      "format": "29",
+      "handle": "DD63CB20",
+      "hash-font-us": "146",
+      "last-present": "2864",
+      "publish-us": "193480",
+      "stage": "6",
+      "texture-lock-wait-us": "0",
+      "thread-cpu-us": "193554",
+      "wall-us": "194299"
+    },
+    {
+      "before-convert-us": "262",
+      "cleanup-us": "1",
+      "convert-cpu-us": "284939",
+      "convert-wall-us": "287368",
+      "format": "29",
+      "handle": "DD63CB20",
+      "hash-font-us": "149",
+      "last-present": "3152",
+      "publish-us": "14",
+      "stage": "6",
+      "texture-lock-wait-us": "1",
+      "thread-cpu-us": "285309",
+      "wall-us": "287795"
+    }
+  ],
+  "slow_textures": [
+    {
+      "bytes": "5586944",
+      "conversion-step-us": "1047",
+      "converted": "true",
+      "font": "3",
+      "format": "2",
+      "generation": "5408",
+      "handle": "D8FFC2F0",
+      "mips": "0-4",
+      "size": "2048x2048",
+      "stage": "0",
+      "tiled": "false",
+      "wall_us": 5754
+    },
+    {
+      "bytes": "460800",
+      "conversion-step-us": "4762",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "5912",
+      "handle": "DD63CAE0",
+      "mips": "0-0",
+      "size": "320x180",
+      "stage": "1",
+      "tiled": "true",
+      "wall_us": 5264
+    },
+    {
+      "bytes": "696320",
+      "conversion-step-us": "471",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "7376",
+      "handle": "DD63CB20",
+      "mips": "0-3",
+      "size": "256x256",
+      "stage": "6",
+      "tiled": "true",
+      "wall_us": 194341
+    },
+    {
+      "bytes": "696320",
+      "conversion-step-us": "287368",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "8975",
+      "handle": "DD63CB20",
+      "mips": "0-3",
+      "size": "256x256",
+      "stage": "6",
+      "tiled": "true",
+      "wall_us": 287841
+    },
+    {
+      "bytes": "460800",
+      "conversion-step-us": "299",
+      "converted": "true",
+      "font": "0",
+      "format": "29",
+      "generation": "10109",
+      "handle": "DD63CAE0",
+      "mips": "0-0",
+      "size": "320x180",
+      "stage": "1",
+      "tiled": "true",
+      "wall_us": 4037
+    }
+  ],
+  "span": {
+    "first": 1800,
+    "last": 4200,
+    "seconds": 122.398
+  },
+  "startup": {
+    "capture-split": "false",
+    "config": "/data/LibertyRecomp/native.toml",
+    "cpu-sampler": "false",
+    "draw-distance": "0.450000",
+    "dynamic-lod": "true",
+    "flight": "false",
+    "gpu-capture-frame": "0",
+    "legacy-draw-diag": "false",
+    "min-factor": "0.650000",
+    "pacing": "true",
+    "present": "true",
+    "semaphore-history": "true",
+    "shadow-interval": "1",
+    "shadow-min-indices": "300",
+    "texture-stall": "true",
+    "timed-multiwait": "true",
+    "tutorial-backdrop": "true"
+  },
+  "startup_changes": [
+    "gta4_dynamic_draw_distance_min: perfil=0.8, log=0.65"
+  ],
+  "waits": {
+    "audio": {
+      "reported_seconds": 120.0,
+      "sites": {
+        "82191100/cs-spin": 1,
+        "82191178/Event": 117921
+      },
+      "total_ms": 117927
+    },
+    "audio-mix": {
+      "reported_seconds": 120.0,
+      "sites": {
+        "8218EF0C/Event": 49,
+        "8218EF0C/cs-spin": 16,
+        "82190A28/Event": 20375
+      },
+      "total_ms": 20439
+    },
+    "main": {
+      "reported_seconds": 120.0,
+      "sites": {
+        "8222E820/Event": 0,
+        "822BA858/Event": 175,
+        "8285D2EC/Event": 1,
+        "8285FF84/Event": 4,
+        "829115E0/Event": 15,
+        "82A1300C/Event": 26710,
+        "82A1A488/Semaphore": 22252
+      },
+      "total_ms": 49159
+    },
+    "render": {
+      "reported_seconds": 120.0,
+      "sites": {
+        "82A1A488/Semaphore": 19951
+      },
+      "total_ms": 19951
+    }
+  }
+}

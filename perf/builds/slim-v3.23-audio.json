@@ -1,0 +1,93 @@
+{
+  "build": "slim-v3.23-audio",
+  "base": "slim-v3.22-cpu",
+  "status": "candidate, host validated; console pending",
+  "pkg": {
+    "path": "/workspaces/gta4-ps4/out/slim-v3.23-audio/GTA4.pkg",
+    "bytes": 150405120,
+    "sha256": "0c371a28ebc488bdf663bf19ca43e3af158e6baf1884edfbd4639288102a3072"
+  },
+  "native_toml": {
+    "path": "/workspaces/gta4-ps4/out/slim-v3.23-audio/native.toml",
+    "bytes": 4486,
+    "sha256": "8576263b10c577170f368278dd7455e615e3441ee937a757deb9107100322d25"
+  },
+  "elf": {
+    "path": "/workspaces/ps4-work/slim-v3.23-audio/package-final/gta4.elf",
+    "bytes": 160525712,
+    "sha256": "c7de3422e7318bfb77c6cf9a95c4e2dd479d4eebca8e23fe30d7dd47d684fcb9"
+  },
+  "eboot": {
+    "path": "/workspaces/ps4-work/build/glue/gta4-recomp/eboot.bin",
+    "bytes": 141715088,
+    "sha256": "2687235dc4fecf912c06a06a6da59ec8c7a5e697d0d13c22b58b3358053c9d2d"
+  },
+  "control_pkg": {
+    "path": "/workspaces/gta4-ps4/out/slim-v3.23-audio/controle-v3.22-rebuild/GTA4.pkg",
+    "bytes": 150405120,
+    "sha256": "94ba8f34c5122ad4044c16e170a3c167b9e434da037467d066224ee5db4d0b04"
+  },
+  "control_toml": {
+    "path": "/workspaces/gta4-ps4/out/slim-v3.23-audio/controle-v3.22-rebuild/native.toml",
+    "bytes": 4496,
+    "sha256": "c1e4316eacfb4536441ce503c8ffc75c2e6200d5ae8cdb6e4798d53e9b5a2f58"
+  },
+  "control_elf": {
+    "path": "/workspaces/ps4-work/slim-v3.23-audio/control/gta4.elf",
+    "bytes": 160525712,
+    "sha256": "eaf4fc189098ae6a011cf64a0c56803c157223414c07449ceddeccaed44b4d6e"
+  },
+  "original_pkg_sha256": "503c8c993e1aaf43669d35e85563f896e00e6d583c37fa7e07433836ae0f44fb",
+  "changed_behavior": "PS4 XMAFRAMES MDCT init only <=512 samples",
+  "codec_archive": {
+    "path": "/workspaces/gta4-ps4/glue/rexglue-sdk-main/out/ps4-amd64/liblibavcodec.a",
+    "bytes": 1065328,
+    "sha256": "c7374307a64276db4f0ca2d85a4c0935f647416e534f503127de2b21bf26323d"
+  },
+  "driver": {
+    "path": "/workspaces/ps4-work/slim-v3.22-cpu/mesa-patched/build-orbis/src/amd/vulkan/libvulkan_radeon.a",
+    "bytes": 36409796,
+    "sha256": "78cd2257eb9546397884c3df61354b84918e9791b28e26d2197971305c9e1718"
+  },
+  "host_transform_cases": 16384,
+  "host_synthetic_silent_frames": 768,
+  "host_python_tests": 34,
+  "pkg_checks": 28,
+  "timing": {
+    "runs": {
+      "base": [
+        180178,
+        189835,
+        199382,
+        193256,
+        180029,
+        181615,
+        182943,
+        183839,
+        183526,
+        188645,
+        242097,
+        189940
+      ],
+      "final": [
+        45736,
+        45517,
+        54340,
+        45873,
+        44648,
+        44255,
+        46265,
+        46144,
+        46041,
+        54912,
+        54576,
+        49970
+      ]
+    },
+    "operations_per_run": 800,
+    "base_median_us": 186242.0,
+    "candidate_median_us": 46092.5,
+    "relative_reduction_pct": 75.2512859612762,
+    "scope": "Linux host, actual Orbis codec objects, host libc; not PS4 timing"
+  }
+}

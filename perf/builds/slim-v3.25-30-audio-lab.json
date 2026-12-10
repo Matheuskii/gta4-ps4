@@ -1,0 +1,85 @@
+{
+  "build": "slim-v3.25-30-audio-lab",
+  "base": "v3.24 diagnostic, flags disabled; v3.22 original codec",
+  "status": "10 isolated profiles, hardware pending",
+  "pkg": {
+    "path": "/workspaces/gta4-ps4/out/slim-v3.25-30-audio-lab/GTA4.pkg",
+    "bytes": 150405120,
+    "sha256": "eb894d09aa1a573f235ae338f30219882e780663e89bc64ddadab322023866d7"
+  },
+  "elf": {
+    "path": "/workspaces/ps4-work/slim-v3.25-30-audio-lab/package-final/gta4.elf",
+    "bytes": 160581304,
+    "sha256": "b9466cfe3197ea8e5302d99512e50607bb1613fa2e5e9f429868c1eff2874c73"
+  },
+  "eboot": {
+    "path": "/workspaces/ps4-work/build/glue/gta4-recomp/eboot.bin",
+    "bytes": 141752912,
+    "sha256": "da82816f15030304a89a84e93f4a83f8dd1c27eb42faf521829dde66e028c042"
+  },
+  "profiles": [
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.25-30-audio-lab/native.toml",
+      "bytes": 4805,
+      "sha256": "91bf1bd590882577096bd7472d209c9d169eee99a6ec04050e99bb657030f4fc"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.25-30-audio-lab/testes/v3.25-mixer-helpers/native.toml",
+      "bytes": 4806,
+      "sha256": "12ec5c2074f2153c81c2de364f1058041b5ad96ffd6cffe1e81167a45ee560c1"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.25-30-audio-lab/testes/v3.26-peak-sse/native.toml",
+      "bytes": 4801,
+      "sha256": "3c0f4bcdf26a0a4a40fc1f5b21bfd91b2ea142454740ae4b1a968f28c3da5255"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.25-30-audio-lab/testes/v3.27-sparse-kick/native.toml",
+      "bytes": 4804,
+      "sha256": "776850c31a8a5c1df586a3635ec4c612730ff0017ff447f1d7ec44b55efebb30"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.25-30-audio-lab/testes/v3.27-worker-sync/native.toml",
+      "bytes": 4806,
+      "sha256": "26a40b55fc42d29f7bf7c885e1678bccb4122a1899b8492eb2f74217658de6d7"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.25-30-audio-lab/testes/v3.28-pool-eight/native.toml",
+      "bytes": 4804,
+      "sha256": "14a73aa0b66744ceea4d3a74a33d58bb4393f35b3b82c3edfa3678565ce2fcb9"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.25-30-audio-lab/testes/v3.28-retire-batch/native.toml",
+      "bytes": 4805,
+      "sha256": "8930838e609674fb5b30798b1f60e3583f54010ce586a13e664f4ae983eb9faf"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.25-30-audio-lab/testes/v3.29-buffer-16/native.toml",
+      "bytes": 4803,
+      "sha256": "f625ec40956235114673309092521719674b306aa7dc7c6545dff5523f05a8ec"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.25-30-audio-lab/testes/v3.29-buffer-32/native.toml",
+      "bytes": 4803,
+      "sha256": "e5cbef14f162201d7462b78fc54df8ed2019c9ac4f9113d9956c45a8e5c85210"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.25-30-audio-lab/testes/v3.30-callback-core4/native.toml",
+      "bytes": 4809,
+      "sha256": "d52a8a4086f31a63589062c5bfbc74327e9fc40ab4b581d27a6c20cabb5519ce"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.25-30-audio-lab/testes/v3.30-priority-690/native.toml",
+      "bytes": 4808,
+      "sha256": "81bee68988e93f2d04a39c1bb83c9dbb8a044694a2b688bcdf4ec303274096e2"
+    }
+  ],
+  "new_flags": [
+    "ps4_audio_peak_sse",
+    "ps4_xma_sparse_kick",
+    "ps4_xma_recycle_retire_batch"
+  ],
+  "python_tests": 39,
+  "build_steps": 6,
+  "pkg_checks": 28
+}

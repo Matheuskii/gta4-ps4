@@ -17,6 +17,9 @@ shader compiler are external inputs; their pinned locations and fingerprints
 are checked by the script. Packaging additionally needs OpenSSL 1.1 for
 `PkgTool.Core`.
 
+A community-tested walkthrough for a standalone Ubuntu 26.04 host, without a
+pre-populated runner cache, is in [UBUNTU-26.04-LOCAL-BUILD.md](UBUNTU-26.04-LOCAL-BUILD.md).
+
 From a fresh checkout, run:
 
 ```sh
@@ -48,3 +51,14 @@ To make a package, see [package/README.md](package/README.md). The installed
 Xbox 360 game data lives separately at `/data/LibertyRecomp/game` on the
 console. Never package the host `gta4` ELF or any `game/` files. See
 [the current PS4 handoff](HANDOFF-2026-11-02.md) for console status.
+
+## Experimental RADV changes
+
+The Slim development checkpoints also used a locally rebuilt RADV archive.
+The source patches under `ps4/patches/radv-*-1a59cc1.patch` preserve that
+work for review against the pinned Mesa revision. They are not automatically
+applied by `build-clean.sh`, which uses the externally supplied SDK archive.
+A fresh stock-SDK build therefore need not reproduce the historical v3.35
+binary or its performance. Record the exact driver archive and toolchain
+when comparing builds; a clean reproduction of the new checkpoint remains
+to be validated.

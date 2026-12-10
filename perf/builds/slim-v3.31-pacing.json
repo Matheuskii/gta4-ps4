@@ -1,0 +1,65 @@
+{
+  "build": "slim-v3.31-pacing",
+  "base": "audio-lab v3.25-30 control",
+  "status": "host-cap experiment and queue cadence diagnostic, console pending",
+  "pkg": {
+    "path": "/workspaces/gta4-ps4/out/slim-v3.31-pacing/GTA4.pkg",
+    "bytes": 150470656,
+    "sha256": "a9151121707caa822a5a5f9c01be3aa2782911499b131f01b4862a782bfbdb7d"
+  },
+  "elf": {
+    "path": "/workspaces/ps4-work/slim-v3.31-pacing/package-final/gta4.elf",
+    "bytes": 160603512,
+    "sha256": "bc8f9683d9273c702ad01a1e2c99af11a7d76b22442bd97c733fc85da2b2393f"
+  },
+  "eboot": {
+    "path": "/workspaces/ps4-work/build/glue/gta4-recomp/eboot.bin",
+    "bytes": 141770416,
+    "sha256": "5c2e5f5c42acfb06584baaa3b6dd51ecd67fcec60dfb9222c0487c8ae8003f2d"
+  },
+  "profiles": [
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.31-pacing/native.toml",
+      "bytes": 4891,
+      "sha256": "b474ad3be773ec629fc737d3c7a4375c426cb4d8d6690e1cbcc2d0d3434724b8"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.31-pacing/testes/control/native.toml",
+      "bytes": 4886,
+      "sha256": "dabb639522c0069a26f229137e5a22ef6538c9f23d782d20cb564096fce8fd00"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.31-pacing/testes/cpu-sampler/native.toml",
+      "bytes": 4890,
+      "sha256": "b1409029ad8cc7e85f4008ab3b2b1b140eda7806c0217dbb84f097c02b592be7"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.31-pacing/testes/host-60/native.toml",
+      "bytes": 4886,
+      "sha256": "5eb629acc42b4322fc16e70e8c819f61ef6475d74c67884e1f8d30a232c17ac0"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.31-pacing/testes/host-uncapped/native.toml",
+      "bytes": 4891,
+      "sha256": "b474ad3be773ec629fc737d3c7a4375c426cb4d8d6690e1cbcc2d0d3434724b8"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.31-pacing/testes/peak-sse/native.toml",
+      "bytes": 4886,
+      "sha256": "c35ed7542c64a476a46fddfa46416989298ae4149d1af7d030c019ee3f9cf80a"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.31-pacing/testes/read-stats-off/native.toml",
+      "bytes": 4894,
+      "sha256": "d4912e7bf55df5ee97b76ebf8043f5c516070de04206bbe11239debf4ec2c5a4"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.31-pacing/testes/wait-chain/native.toml",
+      "bytes": 4887,
+      "sha256": "84c82728125036f051be2b96d339de68c3aa80fef1cf37f13f191ee627ff034c"
+    }
+  ],
+  "build_steps": 4,
+  "pkg_checks": 28,
+  "python_tests": 39
+}

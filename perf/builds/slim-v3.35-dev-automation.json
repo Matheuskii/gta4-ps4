@@ -1,0 +1,17 @@
+{
+  "build": "slim-v3.35-dev-automation",
+  "base": "slim-v3.34-structural",
+  "purpose": "diagnostic automation only",
+  "package": "out/slim-v3.35-dev-automation/GTA4.pkg",
+  "config": "out/slim-v3.35-dev-automation/native.toml",
+  "sha256": {
+    "GTA4.pkg": "55e4c8e01e56edc12571b51728c8704dc44440ce1250eec66e9930955390b1a4",
+    "native.toml": "866d91d87730f353eef298353f2a8617ac8d522afcd05fcd3f55ef4b776c75d8"
+  },
+  "runtime_hardware_tested": false,
+  "host_tests": 61,
+  "controller_test": "ASan/UBSan, 100000 publications",
+  "source_patch": "perf/investigacoes/v3.35-dev-automation/source.patch",
+  "temperature": "deferred: privilege risks",
+  "route": "spatial observation only; no replay"
+}

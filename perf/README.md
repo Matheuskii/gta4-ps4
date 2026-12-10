@@ -1,75 +1,64 @@
-# Desempenho no PS4 Slim
+# PS4 Slim performance and development tools
 
-Use Python 3.11 ou superior. Para comparar sessões basta o log do jogo. O perfil Slim distribuído deixa o sampler de CPU desligado e mantém os contadores de frame, espera e captura disponíveis para o primeiro teste da v3.8.
+The Slim port is experimental. Compare real producer frames rather than display presents. A 30 FPS display cadence can include repeated images. The goal is sustained 20 FPS with continuous audio before targeting 30 FPS, without reducing the established visual reference.
 
-## Importar e comparar
+## Requirements and workflow
 
-Depois de fechar o jogo, copie o log. A partir da raiz do repositório, substitua o caminho abaixo pelo arquivo que você recebeu.
+Python 3.11+; the deployment and log tools use only the standard library. FFmpeg is optional for video sampling. Use your own Xbox 360 game data. Never put game files, installed packages, personal recordings, console credentials or crash dumps in Git.
 
-```sh
-python3 perf/ps4.py import "/caminho/Liberty Recompiled_017.log" \
-  --session rua-01 --from-frame 1800 --to-frame 7200
-python3 perf/ps4.py compare perf/results/slim-v3.7/log016-rua.json \
-  perf/results/slim-v3.8/rua-01.json
-```
+Build and validate an Orbis package using [the PS4 instructions](../ps4/BUILD.md). Store a build in `out/<build-name>/` with `GTA4.pkg`, `native.toml` and `SHA256SUMS`. Keep the matching symbolized ELF outside Git. The build manifests in `builds/` record historical hashes; paths describe the original build host and may require adjustment.
 
-O importador identifica a build pela linha de inicialização e imprime o caminho do resultado. Para uma rota conhecida, acrescente por exemplo `--route docas-roman`. Use `--cache warm` ou `--cache cold` apenas quando souber o estado do cache. Para registrar o perfil, passe `--profile /caminho/native.toml` com a cópia usada no console. Se a sessão for curta, use a faixa disponível e observe os quadros efetivamente comparados. Sem faixa, a inicialização entra na análise. Resultados diferentes exigem nomes distintos de sessão. Uma reimportação idêntica pode ser repetida.
-
-**FTP opcional.** No PC que alcança o console, o comando abaixo lê um arquivo e salva uma cópia local. Ajuste host, porta e caminho para o servidor FTP usado. Para login com senha, acrescente `--user NOME` e responda ao prompt. Depois execute a importação normal.
+On a private network that reaches the console, set `LIBERTY_PS4_HOST` to your console's IPv4 address. Alternatively store a JSON object with `host` and `proxy` in `~/.local/state/liberty-dev-manager/connection.json` (or the directory selected by `LIBERTY_STATE`). Do not expose GoldHEN FTP on the internet.
 
 ```sh
-python3 perf/ps4.py fetch IP_DO_PS4 "/caminho/no/console/Liberty Recompiled_017.log" sessao.log --port 2121
+export LIBERTY_PS4_HOST=192.168.0.42  # example only
+python3 perf/dev_manager.py --direct check
+python3 perf/dev_manager.py list
+python3 perf/dev_manager.py --direct deploy slim-v3.35-dev-automation
+python3 perf/dev_evidence.py --direct sync --session baseline
 ```
 
-## Como ler os resultados
-
-- **FPS sustentado.** Diferença de quadros enviados dividida pelo tempo entre a primeira e a última marca periódica de memória dentro do recorte. Confira os dois extremos impressos pelo comparador.
-- **FPS das janelas de pacing.** O relatório também estima a taxa das janelas completas dividindo os quadros pela soma das durações deduzidas do FPS arredondado de cada janela. Essa estimativa continua disponível quando há menos de duas marcas de memória.
-- **Distribuição.** As janelas são selecionadas pelo quadro em que terminam. A primeira janela pode incluir quadros anteriores ao início indicado. A trilha `legacy` usa até 256 amostras a cada 300 quadros. A trilha `pacing` usa janelas de 256 quadros e traz os dois limiares. As duas trilhas se sobrepõem e são apresentadas separadamente. Os p50 e p95 exibidos são medianas dos percentis de janela. Os limiares são contagens estritamente acima de 50 ou 100 ms por mil quadros amostrados. `n/d` indica dado ausente.
-- **CPU e esperas.** O relatório calcula o tempo médio de CPU por thread para quadros de até 100 ms e acima de 100 ms, usando as somas e contagens de cada grupo. As esperas periódicas usam o fim da janela de tempo e listam os principais locais publicados por thread. Eventos individuais de travada têm limitação de frequência. Na v3.8, o produtor do semáforo e a conversão usam o último quadro conhecido quando disponível, pois o diagnóstico pode chegar depois. Contadores do guest e do gravador podem se sobrepor.
-- **Áudio.** As linhas `ps4 audio window` informam falhas e blocos de silêncio por janela de 10 s, maior sequência de silêncio e pior callback do mixer. O recorte usa o contador de apresentações no fim da janela. Janelas sem falhas entram na média. Os JSONs históricos 015 e 016 foram gerados antes dessa leitura de áudio.
-- **Perfis.** O comparador imprime diferenças de chaves do TOML e dos campos registrados no início da execução. O importador compara o TOML fornecido com o distribuído quando há manifesto e destaca divergências entre o log e o perfil esperado. Algumas chaves, como o intervalo de sombras, só podem ser confirmadas pela cópia do TOML efetivamente usada.
-
-## Identidade e amostras de CPU
-
-No Codespace, o pacote e o perfil que correspondem ao manifesto da v3.8 ficam em `out/slim-v3.8/GTA4.pkg` e `out/slim-v3.8/native.toml`. O comando `(cd out/slim-v3.8 && sha256sum -c SHA256SUMS)` verifica os dois arquivos. Para a primeira volta, use o perfil distribuído, mantenha o sampler desligado e anote o ponto de partida e o estado do cache. Ao importar, passe o TOML copiado do console.
-
-O manifesto em `perf/builds/` associa uma build aos hashes do PKG, do EBOOT, do ELF com símbolos e do perfil distribuído. Para criar a identidade de outra build, use artefatos da mesma pasta de empacotamento validada. Guarde o ELF fora do Git.
+For a remote development host, omit `--direct` and use a private reverse SSH dynamic forward bound to loopback. From a trusted LAN computer, for example:
 
 ```sh
-python3 perf/symbols.py manifest slim-vX --pkg /build/out/GTA4.pkg \
-  --eboot /build/stage/eboot.bin --elf /build/gta4.elf --profile /build/native.toml
+ssh -N -T -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+  -o 'PermitRemoteOpen=192.168.0.42:*' -R 127.0.0.1:32122 user@development-host
 ```
 
-As ferramentas de símbolos usam GNU `nm` e `readelf` no Linux. Para uma sessão separada com `ps4_cpu_sampler = true`, no Codespace:
+Replace the example address and SSH destination. The manager routes both FTP control and passive data through this SOCKS5 listener and ignores the server-supplied PASV address. The SSH client must support reverse dynamic forwarding and PermitRemoteOpen. Keep the tunnel private. No public port is required.
+
+Deploy verifies the build hashes, transfers through a temporary remote filename, verifies size where supported and updates TOML with a backup. Install the package manually with GoldHEN after transfer. Restore only configuration with `backups` and `restore <backup-id>`. Never assume equal package sizes establish build identity.
+
+## Benchmarks and remote diagnostics
+
+The v3.35 runtime introduces optional automatic segments after five seconds of eligible gameplay. The default segment is 185 seconds; menus or explicit ineligible state end it. Stale input during a freeze does not exclude the freeze. Manual L3+R3 remains available. Producer history loss invalidates sustained acceptance. Keep diagnostic sampling off for comparative performance sessions.
+
+The developer profile is `ps4/configs/slim/dev-automation.toml`. Remote commands are opt-in: set `ps4_dev_remote_control = true` before boot only on a trusted console. Commands are session-bound and allowlisted; there is no shell execution.
 
 ```sh
-python3 perf/symbols.py rank sessao.log --manifest perf/builds/slim-v3.8.json \
-  --elf /workspaces/ps4-work/slim-v3.8/package-final/gta4.elf
+python3 perf/dev_evidence.py --direct status
+python3 perf/dev_evidence.py --direct command mark
+python3 perf/dev_evidence.py --direct command profile 30
+python3 perf/dev_evidence.py --direct sync --session test-01
+python3 perf/dev_evidence.py report test-01
 ```
 
-A análise exige SHA-256 do ELF correspondente ao manifesto e nome da build correspondente ao log. A linha de inicialização atual informa o nome da build. Reutilizar esse nome para outro binário torna a identificação da execução ambígua. O sampler emite blocos de 64 bytes relativos a `rex::ps5diag::NowMs()`, filtra amostras raras e limita as threads publicadas. O ranking separa execução no jogo e chamadas a bibliotecas por thread. Blocos que atravessam símbolos ficam sem atribuição única.
+A request must be acknowledged by the running game. Profiling intentionally perturbs performance and must be evaluated separately. Use `sync --watch 60` only while explicitly collecting; stop with Ctrl+C. The ordinary workflow uses on-demand sync.
 
-## Investigar uma travada
+The video inventory is restricted to the GTA title capture directory; `sample 15 60 120` extracts selected stills through byte-range reads in temporary storage. Set `LIBERTY_FFMPEG` to a suitable executable if FFmpeg is not on PATH. Use `align <log> 15:1602 60:2257` with actual overlay frame numbers to estimate video/log alignment. Nearest timestamp is not exact frame synchronization. `route-compare` compares sampled coordinates, not traffic, weather, mission state or exact input. No automatic driving or temperature telemetry is implemented. Crash collection is bounded and does not decode proprietary core dumps.
 
-A variante `slim-v3.8-diag` em `out/slim-v3.8-diag/` usa os mesmos valores de perfil da v3.8. Ao iniciar, confira no log o nome da variante e as chaves `pacing`, `cpu-sampler`, `capture-split`, `texture-stall`, `semaphore-history` e `shadow-interval`. O perfil distribuído usa pacing ligado e sampler e capture split desligados.
+## Offline analysis and symbolization
 
 ```sh
-python3 perf/ps4.py diagnose "Liberty Recompiled_017.log" --from-frame 1800 --to-frame 7200 --top 5
+python3 perf/ps4.py import session.log --session street-01 --from-frame 1800 --to-frame 7200
+python3 perf/ps4.py diagnose session.log --from-frame 1800 --to-frame 7200 --top 5
+python3 perf/ps4.py compare perf/results/slim-v3.7/log016-rua.json perf/results/slim-v3.8-diag/log018-rua.json
+python3 perf/critical_path.py session.log
+python3 perf/sustained.py session.log --target 20 --minimum-seconds 180
+python3 perf/radv.py driver.log
+python3 -m unittest discover -s perf -p 'test*.py'
 ```
 
-Para um JSON de sessão já importado, use o mesmo comando com o caminho do JSON e omita a faixa. O relatório lista as maiores travadas publicadas e os locais em que uma única espera no kernel ocupou pelo menos metade do intervalo do quadro. Logs antigos mostram os campos disponíveis.
+Use the matching ELF for symbolization; verify its hash against the build manifest. See `python3 perf/symbols.py --help` for manifest and ranking options. Record route, save, cache state, effective TOML, build marker, and frame interval. For ordinary frames, CPU time is not equivalent to wall time. CPU, renderer and guest waits can overlap. Audio windows are real-time intervals; separate silence, output callback and mix CPU cost. Host microbenchmarks do not establish PS4 FPS.
 
-- **Thread do jogo.** A linha de hitch traz três intervalos anteriores, em ordem cronológica, e a CPU da thread entre apresentações consecutivas. A leitura de CPU usa os pontos de amostragem da thread, próximos da apresentação. Uma troca de thread ou falha do relógio pode deixar o campo indisponível.
-- **Gravador.** `recorder-frame` identifica o último trabalho concluído no momento da observação. O relatório também procura um evento do próprio quadro pelo ID, inclusive quando ele aparece depois no arquivo. Um trabalho acima de 100 ms pode emitir `ps4 recorder stall` com tempo decorrido, CPU da thread, espera do limitador e variação dos contadores globais de espera por cerca de GPU e imagem de saída. Intervalos podem se sobrepor. A emissão permite um evento por segundo e registra também todos os trabalhos de pelo menos 500 ms. `skipped` conta os trabalhos lentos suprimidos desde o evento anterior.
-- **Áudio.** Um hitch entre dois relatórios de áudio com distância de 8 a 12 segundos mostra as falhas, os blocos de silêncio e o pico do mixer naquela janela. A associação usa o relógio do log porque os contadores de quadro dos dois subsistemas têm origens diferentes. Uma janela de áudio cobre vários quadros.
-- **Texturas e semáforos.** O relatório mostra os eventos marcados com a última apresentação observada igual ao ID da travada ou ao imediatamente anterior. Proximidade indica o que investigar. Uma liberação de semáforo pode ser publicada com atraso, e a conversão pode ocorrer em paralelo.
-- **Comparação.** As contagens das janelas de pacing continuam sendo a referência para a frequência de travadas. Para medir o custo do diagnóstico, faça a mesma volta com as duas variantes e o mesmo perfil.
-
-As diferenças de código da instrumentação em relação à v3.8 local estão em `perf/builds/slim-v3.8-diag.patch`. A comparação por símbolos usa o manifesto da variante e o ELF de `/workspaces/ps4-work/slim-v3.8-diag/package-final/gta4.elf`.
-
-## Referência antes da v3.8
-
-Os resultados dos logs 015 e 016 cobrem as marcas 1.800 a 7.200. Estado do cache, percurso idêntico e cópia exata do TOML não foram confirmados. No log 015, houve 135 quadros acima de 100 ms em 4.864 amostras. No 016, houve 234 nas mesmas 4.864 amostras. Os FPS sustentados foram 17,94 e 18,00.
-
-Registre o resultado de cada hipótese em [experimentos.md](experimentos.md). Para rodar os testes do analisador use `python3 -m unittest discover -s perf`.
+The [experiment log](experimentos.md) records accepted, rejected and unverified changes. Keep original recordings and raw logs outside the repository; publish only reviewed derived metrics.

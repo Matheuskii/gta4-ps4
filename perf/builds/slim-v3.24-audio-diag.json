@@ -1,0 +1,56 @@
+{
+  "build": "slim-v3.24-audio-diag",
+  "base": "v3.22 rebuilt, original MDCT",
+  "status": "diagnostic only, no hardware test",
+  "pkg": {
+    "path": "/workspaces/gta4-ps4/out/slim-v3.24-audio-diag/GTA4.pkg",
+    "bytes": 150405120,
+    "sha256": "b6f4a8d8fcd0cd602fa7156f34839c657a277a7c27fa90c15beebd38815a0464"
+  },
+  "elf": {
+    "path": "/workspaces/ps4-work/slim-v3.24-audio-diag/package-final/gta4.elf",
+    "bytes": 160549736,
+    "sha256": "b36ec02334e97665df056c7196df9054175101f8630eefa95d643e142e418a3a"
+  },
+  "eboot": {
+    "path": "/workspaces/ps4-work/build/glue/gta4-recomp/eboot.bin",
+    "bytes": 141733232,
+    "sha256": "8d9a36df5b732bbc5952b3d4f73bb007bc72b5b46ffa5e6c4d7eab60e0f03d15"
+  },
+  "profiles": [
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.24-audio-diag/native.toml",
+      "bytes": 4516,
+      "sha256": "fbce6534c6ebb319ce7464011c6d27eed9742ce4cf95bcdfc08d30b690bc4fa1"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.24-audio-diag/testes/cpu-sampler/native.toml",
+      "bytes": 4517,
+      "sha256": "a3fe0bdb8a72295df2eba19d1e48d8e0287a1aaa78e0a7dd1c2a6947c408b00a"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.24-audio-diag/testes/diagnostico-off/native.toml",
+      "bytes": 4522,
+      "sha256": "b53df0b0cf576f4cdb35bbb55a3cd2adef7f9c411706f49040e809c7a63e171a"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.24-audio-diag/testes/wait-chain/native.toml",
+      "bytes": 4515,
+      "sha256": "4b90e8b37758bdead2ea1965713f793dd977959fed9ff9e122bfb12cbdcf181b"
+    }
+  ],
+  "ffmpeg_archive": {
+    "path": "/workspaces/gta4-ps4/glue/rexglue-sdk-main/out/ps4-amd64/liblibavcodec.a",
+    "bytes": 1065296,
+    "sha256": "1b2728b67a5bfc637ed02d7904169a7382cc4ef5585090688a186fd15dbe38f8"
+  },
+  "driver": {
+    "path": "/workspaces/ps4-work/slim-v3.22-cpu/mesa-patched/build-orbis/src/amd/vulkan/libvulkan_radeon.a",
+    "bytes": 36409796,
+    "sha256": "78cd2257eb9546397884c3df61354b84918e9791b28e26d2197971305c9e1718"
+  },
+  "build_steps": 11,
+  "pkg_checks": 28,
+  "python_tests": 39,
+  "host_core_attempts": 400000
+}

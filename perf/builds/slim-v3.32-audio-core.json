@@ -1,0 +1,51 @@
+{
+  "build": "slim-v3.32-audio-core",
+  "base": "v3.31 source, audio-lab control config",
+  "status": "audio affinity correction candidate, hardware pending",
+  "pkg": {
+    "path": "/workspaces/gta4-ps4/out/slim-v3.32-audio-core/GTA4.pkg",
+    "bytes": 150470656,
+    "sha256": "16dcbc8900159db13de4a93e5ae12ac1157ab44642918053c71788fab64a95b2"
+  },
+  "elf": {
+    "path": "/workspaces/ps4-work/slim-v3.32-audio-core/package-final/gta4.elf",
+    "bytes": 160608968,
+    "sha256": "325ef5301cb4153b57036e43b8ab420e2024e78cf812cd07e7319445ec650b53"
+  },
+  "eboot": {
+    "path": "/workspaces/ps4-work/build/glue/gta4-recomp/eboot.bin",
+    "bytes": 141771520,
+    "sha256": "04de254760265ccfed9b74b4864550c184c2954ca74fde4c3fc2147f6e15a2c8"
+  },
+  "profiles": [
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.32-audio-core/native.toml",
+      "bytes": 4943,
+      "sha256": "2175ed6b0b2c7bbaf3e3582174c70953f69da29362ae86239eebe8cc83b4c139"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.32-audio-core/testes/audio-core/native.toml",
+      "bytes": 4943,
+      "sha256": "2175ed6b0b2c7bbaf3e3582174c70953f69da29362ae86239eebe8cc83b4c139"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.32-audio-core/testes/control/native.toml",
+      "bytes": 4941,
+      "sha256": "2908835a04136b77fd86b123dd4ad85de2796d8b688ddfb9fbf075e64fce5677"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.32-audio-core/testes/core-diag/native.toml",
+      "bytes": 4941,
+      "sha256": "c1bf8a7157560916907bc057cd82e260c8e9d0caf9f80c21ca75757405dc26f8"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.32-audio-core/testes/peak-sse/native.toml",
+      "bytes": 4941,
+      "sha256": "818ea6add2ebf343ab8b32c06a18cdeae07fb7dfeeb304609057d23a6bbc1562"
+    }
+  ],
+  "build_steps": 6,
+  "pkg_checks": 28,
+  "python_tests": 39,
+  "host_mask_cases": 56448
+}

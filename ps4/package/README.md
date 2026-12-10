@@ -1,7 +1,7 @@
 # Reproducing the PS4 package
 
 `pkg.gp4` and `param.sfo` are the exact package metadata staged for CXIV.
-The GP4 lists 27 entries, all game-free. The script copies those entries from
+The base package contains 27 entries. An optional local shader cache seed adds two entries when both files are available; no seed is required in a fresh checkout. Do not publish device-derived cache files. The script copies those entries from
 tracked source files, the freshly built EBOOT, and two OpenOrbis stub modules.
 It verifies the GP4 against the staged files, builds the PKG, validates it, and
 keeps the matching ELF for crash symbolization.

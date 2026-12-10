@@ -1,0 +1,341 @@
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.cpp
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.cpp
+@@ -2758,12 +2758,16 @@
+       {5, 11, 27}, {5, 12, 28}, {5, 13, 29}, {5, 14, 30}, {5, 15, 31}, {10, 1, 32}, {3, 4, 33},
+       {3, 5, 34},  {6, 4, 35},  {6, 5, 36},  {7, 1, 37},  {7, 2, 38},  {7, 3, 39},
+   };
+-  for (const UsageLocation& candidate : kUsageLocations) {
+-    if (candidate.usage == usage && candidate.usage_index == usage_index) {
+-      return candidate.location;
+-    }
+-  }
+-  return UINT32_MAX;
++  // Vertex stream selection and pipeline creation both query this mapping
++  // for every input. Zero encodes an unmapped pair, including in-range holes.
++  static constexpr auto locations = [] {
++    std::array<std::array<uint8_t, 16>, 11> table{};
++    for (const auto& entry : kUsageLocations)
++      table[entry.usage][entry.usage_index] = uint8_t(entry.location + 1);
++    return table;
++  }();
++  if (usage >= locations.size() || usage_index >= locations[0].size()) return UINT32_MAX;
++  return uint32_t(locations[usage][usage_index]) - 1u;
+ }
+ 
+ VkFormat ConvertVertexElementFormat(uint32_t type) {
+@@ -6632,17 +6636,25 @@
+   const auto start = measure ? Clock::now() : Clock::time_point{};
+   const auto start_cpu = measure ? ThreadCpuMicros() : -1;
+   int64_t lock_us = 0, convert_cpu_us = -1, pre_convert_us = -1;
++  Clock::time_point converted_at{}, hashed_at{}, published_at{};
+   const auto report = MakeScopeExit([&] {
+     if (!measure) return;
+     const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
+     if (elapsed < 100000) return;
++    const auto reported_at = Clock::now();
++    const auto span = [](auto from, auto to) -> int64_t {
++      if (from == Clock::time_point{} || to == Clock::time_point{}) return -1;
++      return std::chrono::duration_cast<std::chrono::microseconds>(to - from).count();
++    };
+     const auto end_cpu = ThreadCpuMicros();
+     REXLOG_WARN("ps4 capture detail: handle={:08X} stage={} wall-us={} thread-cpu-us={} "
+                 "texture-lock-wait-us={} before-convert-us={} convert-wall-us={} convert-cpu-us={} "
+-                "format={} last-present={}",
++                "format={} last-present={} hash-font-us={} publish-us={} cleanup-us={}",
+                 handle, stage, elapsed, start_cpu >= 0 && end_cpu >= start_cpu ? end_cpu - start_cpu : -1,
+                 lock_us, pre_convert_us, cpu_conversion_us, convert_cpu_us, format_id,
+-                uint32_t(rex::ps4_frame_timing::last_present.load(std::memory_order_relaxed) >> 32));
++                uint32_t(rex::ps4_frame_timing::last_present.load(std::memory_order_relaxed) >> 32),
++                span(converted_at, hashed_at), span(hashed_at, published_at),
++                span(published_at, reported_at));
+   });
+ #endif
+   const auto acquire = [&](auto&& lock) {
+@@ -7395,8 +7407,8 @@
+                            size_t(block_y) * host_extent.block_pitch_h * host_bytes_per_block;
+ #if REX_PLATFORM_PS4
+             if (info.is_tiled && !is_3d && guest_bytes_per_block == 8 &&
+-                host_bytes_per_block == 8 && ((packed_offset_x | copy_block_width) & 31u) == 0) {
+-              if (!texture_conversion::CopyAlignedTiled8ByteRow(row, layer_source, packed_offset_x,
++                host_bytes_per_block == 8) {
++              if (!texture_conversion::CopyTiled8ByteRow(row, layer_source, packed_offset_x,
+                       source_y, guest_extent.block_pitch_h, copy_block_width, info.endianness))
+                 return reject("source-offset");
+               continue;
+@@ -7498,8 +7510,9 @@
+   if (cpu_convert) {
+     texture_cpu_converts_.fetch_add(1, std::memory_order_relaxed);
+     texture_cpu_convert_bytes_.fetch_add(converted_size, std::memory_order_relaxed);
++    converted_at = Clock::now();
+     cpu_conversion_us = std::chrono::duration_cast<std::chrono::microseconds>(
+-                            std::chrono::steady_clock::now() - convert_start).count();
++                            converted_at - convert_start).count();
+     if (convert_cpu_start >= 0) {
+       const auto end_cpu = ThreadCpuMicros();
+       if (end_cpu >= convert_cpu_start) convert_cpu_us = end_cpu - convert_cpu_start;
+@@ -7527,6 +7540,11 @@
+     }
+   }
+   const bool wants_vector_font = vector_font != nullptr;
++  // Keep the outgoing generation alive until after the cache lock is released.
++  std::shared_ptr<const NativeTextureResource> retired;
++#if REX_PLATFORM_PS4
++  if (measure) hashed_at = Clock::now();
++#endif
+   auto lock = acquire([&] { return std::unique_lock(texture_resource_mutex_); });
+   auto existing = texture_resources_.find(handle);
+   if (existing != texture_resources_.end()) {
+@@ -7540,6 +7558,10 @@
+       if (ShouldClearNativeTextureDirtyFlag(cache_entry_dirty, true)) {
+         dirty_texture_handles_.erase(handle);
+       }
++#if REX_PLATFORM_PS4
++      cacheable = !virtual_handle && !vector_font_candidate && !vector_font_id;
++      if (measure) published_at = Clock::now();
++#endif
+       return resource;
+     }
+   }
+@@ -7620,9 +7642,14 @@
+     superseded_texture_release_generations_.insert(existing->second->generation);
+   }
+   const bool replacing = existing != texture_resources_.end() && existing->second;
+-  texture_resources_[handle] = resource;
++  auto& slot = texture_resources_[handle];
++  retired = std::move(slot);
++  slot = resource;
+   dirty_texture_handles_.erase(handle);
+   if (!virtual_handle && !vector_font && !vector_font_id) WatchTexture(resource);
++#if REX_PLATFORM_PS4
++  cacheable = !virtual_handle && !vector_font_candidate && !vector_font_id;
++#endif
+   RecordNativeMemoryLifecycle(
+       memory::ResourceKind::kTextureResource,
+       replacing ? memory::LifecycleAction::kReplace : memory::LifecycleAction::kCreate,
+@@ -7630,6 +7657,9 @@
+       handle, resource->generation, 0, resource->payload.size(), resource->payload.capacity(), 0,
+       g_native_memory_profile_event_frame.load(std::memory_order_relaxed),
+       uint32_t(resource->info.format));
++#if REX_PLATFORM_PS4
++  if (measure) published_at = Clock::now();
++#endif
+   return resource;
+ }
+ 
+@@ -7674,7 +7704,7 @@
+ }
+ 
+ void Gta4NativeGraphicsSystem::TextureWatchMain() {
+-  std::vector<WatchedTexture> watched;
++  std::vector<WatchedTexture> watched, added;
+   std::vector<ChangedTexture> changed;
+   // [ps5 port] Off the renderer threads' cores (it was started from the game's
+   // render thread and would otherwise share its CPU).
+@@ -7685,20 +7715,32 @@
+     // Ten passes a second (a pass over a few thousand textures reads ~1 MB):
+     // the map's tiles, streamed in where others were as it zooms, are wrong
+     // for a moment at most.
++#if REX_PLATFORM_PS4
++    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
++#endif
+     try {
+       texture_watch_condition_.wait_for(lock, std::chrono::milliseconds(100),
+                                         [this] { return texture_watch_stop_; });
+     } catch (const std::system_error&) {
+ #if REX_PLATFORM_PS4
+-      // Orbis libc++ can throw for an ordinary timed condition wait.
++      // An early libc++ timed-wait failure must not start a full texture
++      // scan immediately. Sleep only the remaining interval, outside the lock.
++      const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(
++          deadline - std::chrono::steady_clock::now()).count();
++      if (!texture_watch_stop_ && remaining > 0) {
++        lock.unlock();
++        sceKernelUsleep(static_cast<uint32_t>(remaining));
++        lock.lock();
++      }
+ #else
+       throw;
+ #endif
+     }
+     if (texture_watch_stop_) break;
+-    for (WatchedTexture& added : texture_watch_added_) watched.push_back(std::move(added));
+-    texture_watch_added_.clear();
++    added.swap(texture_watch_added_);
+     lock.unlock();
++    for (WatchedTexture& entry : added) watched.push_back(std::move(entry));
++    added.clear();
+     changed.clear();
+     size_t kept = 0;
+     for (size_t i = 0; i < watched.size(); ++i) {
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_native/ps4_tiled_row.h
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_native/ps4_tiled_row.h
+@@ -1,13 +1,14 @@
+ // Uses the existing Xenos address function for each 32x32 tile base. At 8 bytes
+ // per block the intra-tile offsets repeat, with adjacent pairs 16 bytes wide.
+ #pragma once
++#include <algorithm>
+ #include <array>
+ #include <cstdint>
+ #include <tmmintrin.h>
+ #include <rex/graphics/pipeline/texture/util.h>
+ 
+ namespace rex::graphics::texture_conversion {
+-[[gnu::target("ssse3")]] inline bool CopyAlignedTiled8ByteRow(
++[[gnu::target("ssse3")]] inline bool CopyTiled8ByteRow(
+     uint8_t* dst, const uint8_t* layer, uint32_t x, uint32_t y,
+     uint32_t pitch, uint32_t width, xenos::Endian endian) {
+   static const auto offsets = [] {
+@@ -23,14 +24,50 @@
+                        endian == xenos::Endian::k16in32 ? 2 : 0;
+   const auto mask = _mm_xor_si128(_mm_setr_epi8(0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15),
+                                   _mm_set1_epi8(char(lane_xor)));
+-  for (uint32_t i = 0; i < width; i += 32) {
+-    const int32_t base = texture_util::GetTiledOffset2D(x + i, y & ~31u, pitch, 3);
++  if (!width) return true;
++  // A macro tile is 32 x 32 blocks of eight bytes. Get the first tile
++  // from Xenos addressing and advance whole tiles without redoing the swizzle.
++  int64_t base = texture_util::GetTiledOffset2D(x & ~31u, y & ~31u, pitch, 3);
++  // A fixed trip count lets the compiler unroll full tiles. Most of the
++  // bytes in a large texture take this path.
++  if (((x | width) & 31u) == 0) {
++    for (uint32_t i = 0; i < width; i += 32, base += 8192) {
++      if (base < 0 || base > INT32_MAX - 8191) return false;
++      for (unsigned pair = 0; pair < 16; ++pair) {
++        const auto bytes = _mm_loadu_si128(
++            reinterpret_cast<const __m128i*>(layer + base + row[pair]));
++        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + size_t(i) * 8 + pair * 16),
++                         _mm_shuffle_epi8(bytes, mask));
++      }
++    }
++    return true;
++  }
++  unsigned first = x & 31u;
++  while (width) {
+     if (base < 0 || base > INT32_MAX - 8191) return false;
+-    for (unsigned pair = 0; pair < 16; ++pair) {
+-      const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(layer + base + row[pair]));
+-      _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + size_t(i) * 8 + pair * 16),
+-                       _mm_shuffle_epi8(bytes, mask));
++    const uint8_t* tile = layer + base;
++    const unsigned count = std::min(width, 32u - first);
++    const unsigned end = first + count;
++    unsigned lane = first;
++    if (lane & 1u) {
++      const auto bytes = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(tile + row[lane / 2] + 8));
++      _mm_storel_epi64(reinterpret_cast<__m128i*>(dst), _mm_shuffle_epi8(bytes, mask));
++      ++lane;
++      dst += 8;
+     }
++    for (; lane + 1 < end; lane += 2) {
++      const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(tile + row[lane / 2]));
++      _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), _mm_shuffle_epi8(bytes, mask));
++      dst += 16;
++    }
++    if (lane < end) {
++      const auto bytes = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(tile + row[lane / 2]));
++      _mm_storel_epi64(reinterpret_cast<__m128i*>(dst), _mm_shuffle_epi8(bytes, mask));
++      dst += 8;
++    }
++    width -= count;
++    first = 0;
++    base += 8192;
+   }
+   return true;
+ }
+--- a/glue/rexglue-sdk-main/src/ui/rex_app.cpp
++++ b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
+@@ -171,7 +171,7 @@
+ bool ReXApp::OnInitialize() {
+ #if REX_PLATFORM_PS4
+   mkdir("/data/LibertyRecomp/logs", 0777);
+-  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.8-diag");
++  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.9");
+ #endif
+   if (!SetupEnvironment()) {
+ #if REX_PLATFORM_PS4
+@@ -188,7 +188,7 @@
+     const auto path = fmt::format("/data/LibertyRecomp/logs/gta4-gpu-flight-{}.jsonl", stamp);
+     setenv("REX_GPU_FLIGHT_TRACE_PATH", path.c_str(), 0);
+   }
+-  REXLOG_WARN("ps4 build: slim-v3.8-diag config={} present={} tutorial-backdrop={} "
++  REXLOG_WARN("ps4 build: slim-v3.9 config={} present={} tutorial-backdrop={} "
+               "timed-multiwait={} legacy-draw-diag={} draw-distance={} dynamic-lod={} min-factor={} shadow-min-indices={} gpu-capture-frame={} flight={} "
+               "pacing={} capture-split={} cpu-sampler={} texture-stall={} semaphore-history={} shadow-interval={}",
+               config_path_.string(), std::filesystem::exists(config_path_),
+--- a/glue/rexglue-sdk-main/tests/unit/graphics/texture_block_row_test.cpp
++++ b/glue/rexglue-sdk-main/tests/unit/graphics/texture_block_row_test.cpp
+@@ -63,3 +63,40 @@
+   }
+ }
+ }  // namespace
++
++#if defined(__x86_64__) && (defined(__clang__) || defined(__GNUC__))
++#include "../../../src/graphics/gta4_native/ps4_tiled_row.h"
++
++TEST_CASE("PS4 8-byte tiled rows match Xenos addresses at packed mip edges",
++          "[gta4-native][texture][ps4]") {
++  using namespace rex::graphics;
++  if (!__builtin_cpu_supports("ssse3")) SKIP("requires SSSE3");
++  std::mt19937 random(39);
++  std::vector<uint8_t> source(384 * 96 * 8);
++  for (auto& byte : source) byte = uint8_t(random());
++  for (unsigned pitch : {32u, 95u, 160u, 320u}) {
++    for (unsigned y : {0u, 1u, 8u, 17u, 31u, 32u, 63u, 70u}) {
++      for (unsigned x = 0; x < 64 && x < pitch; ++x) {
++        for (unsigned width : {0u, 1u, 2u, 3u, 8u, 16u, 31u, 32u, 33u, 65u, 256u, 320u}) {
++          if (x + width > pitch) continue;
++          for (auto endian : {Endian::kNone, Endian::k8in16, Endian::k8in32, Endian::k16in32}) {
++            const unsigned swap = endian == Endian::k8in16 ? 1 : endian == Endian::k8in32 ? 3 :
++                                  endian == Endian::k16in32 ? 2 : 0;
++            // Unaligned destination with untouched bytes on both ends.
++            std::vector<uint8_t> expected(11 + width * 8 + 17, 0x5a);
++            auto actual = expected;
++            for (unsigned i = 0; i < width; ++i) {
++              const int32_t offset = texture_util::GetTiledOffset2D(x + i, y, pitch, 3);
++              for (unsigned byte = 0; byte < 8; ++byte)
++                expected[11 + i * 8 + byte] = source[offset + (byte ^ swap)];
++            }
++            REQUIRE(texture_conversion::CopyTiled8ByteRow(actual.data() + 11, source.data(),
++                                                           x, y, pitch, width, endian));
++            REQUIRE(actual == expected);
++          }
++        }
++      }
++    }
++  }
++}
++#endif
+--- a/perf/ps4.py
++++ b/perf/ps4.py
+@@ -490,6 +490,9 @@
+                     print(f"  Textura {row.get('handle','?')} · última apresentação {observed} · "
+                           f"formato {row.get('format','?')} · total {ms(row.get('wall-us'))} · "
+                           f"lock {ms(row.get('texture-lock-wait-us'))} · CPU conversão {ms(row.get('convert-cpu-us'))}")
++                    if 'publish-us' in row:
++                        print(f"    Hash e identificação de fonte {ms(row.get('hash-font-us'))} · "
++                              f"publicação {ms(row.get('publish-us'))} · limpeza {ms(row.get('cleanup-us'))}")
+                 else:
+                     print(f"  Sinal {row.get('handle','?')} · última apresentação {observed} · "
+                           f"produtor {row.get('producer-site','?')} · espera anterior {ms(row.get('wait-us'))} · "
+--- a/perf/test_ps4.py
++++ b/perf/test_ps4.py
+@@ -78,7 +78,8 @@
+              "longest guest kernel wait 115.0 ms caller=82A1A488 first=Semaphore/F8000030 objects=1 "
+              "guest-cpu-us=-1 recorder-frame=797 prev3-us=40000,45000,64000")
+         r = self.analyze([(1,recorder(797,42000)),(2,h),(3,recorder(800,30000)),
+-                          (4,'ps4 capture detail: last-present=799 format=18 wall-us=170000 convert-cpu-us=-1'),
++                          (4,'ps4 capture detail: last-present=799 format=18 wall-us=170000 convert-cpu-us=-1 '
++                             'hash-font-us=460 publish-us=18100 cleanup-us=6000'),
+                           (4,'ps4 capture detail: last-present=700 format=29 wall-us=180000'),
+                           (5,'ps4 semaphore release: last-present=799 handle=F8000030 producer-site=82841234')])
+         self.assertEqual(r['recorder_stalls']['797']['skipped'],2)
+@@ -88,7 +89,8 @@
+         report = buf.getvalue()
+         for item in ('Último concluído #797','Gravação do próprio quadro #800','CPU 42.00 ms',
+                      '40.00 ms / 45.00 ms / 64.00 ms','CPU da thread de renderização do jogo: n/d',
+-                     'formato 18','82841234','1 ocorrências publicadas'):
++                     'formato 18','82841234','1 ocorrências publicadas',
++                     'publicação 18.10 ms · limpeza 6.00 ms'):
+             self.assertIn(item,report)
+         self.assertNotIn('formato 29',report)
+ 

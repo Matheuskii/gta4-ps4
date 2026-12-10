@@ -1,0 +1,48 @@
+{
+  "build": "slim-v3.33-ring-prefix",
+  "base": "v3.32 source; v3.32 control profile; audio isolation off for renderer A/B",
+  "status": "experimental, hardware pending",
+  "pkg": {
+    "path": "/workspaces/gta4-ps4/out/slim-v3.33-ring-prefix/GTA4.pkg",
+    "bytes": 150470656,
+    "sha256": "9bb88e2ce3b274e038ba93ac1a220c3ab71c57065cedfb70fb09f5f91e7ee7f1"
+  },
+  "elf": {
+    "path": "/workspaces/ps4-work/slim-v3.33-ring-prefix/package-final/gta4.elf",
+    "bytes": 160621960,
+    "sha256": "b55bb6ec74d1ba1643ebbb624b9fb6c0e0360e6d581e79b2d6a9ecc5e9f62b97"
+  },
+  "eboot": {
+    "path": "/workspaces/ps4-work/build/glue/gta4-recomp/eboot.bin",
+    "bytes": 141772608,
+    "sha256": "4d06ea6b3d9222627887281bd9e0a454489d8ecf367915336231e9a41c1e7fe9"
+  },
+  "profiles": [
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.33-ring-prefix/native.toml",
+      "bytes": 4942,
+      "sha256": "4e62b2f3bfb814e3631c001bb2f3df53dd85fcb88034d8993ac2f0f9097e91e2"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.33-ring-prefix/testes/control/native.toml",
+      "bytes": 4942,
+      "sha256": "4e62b2f3bfb814e3631c001bb2f3df53dd85fcb88034d8993ac2f0f9097e91e2"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.33-ring-prefix/testes/prefix-audit/native.toml",
+      "bytes": 4947,
+      "sha256": "780b4278d27a029ddb9af3adec1d6ad75144a7285377dc7b35e8dbd1054f7cea"
+    },
+    {
+      "path": "/workspaces/gta4-ps4/out/slim-v3.33-ring-prefix/testes/prefix-reuse/native.toml",
+      "bytes": 4947,
+      "sha256": "642131993afc31fad0b535a4a15ebe2159b57bebbef399a78dacf6088f51ad9a"
+    }
+  ],
+  "build_steps": 5,
+  "pkg_checks": 28,
+  "game_free_entries": 29,
+  "python_tests": 42,
+  "synthetic_upload_cases": 200000,
+  "stub_provenance": "SHA256 matched v3.32 staging exactly"
+}
