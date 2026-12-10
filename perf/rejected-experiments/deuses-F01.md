@@ -1,0 +1,1 @@
+F01 — accepted host-only: PKG/TOML/ELF/EBOOT matched SUPREMO manifest, pinned Mesa archives/CMake/ninja/order hashes recorded, 34 Python tests. Dirty worktree preserved. No physical benchmark. Keep source backups and per-step diffs; no speedup attributed to harness.

@@ -1,0 +1,18 @@
+# v3.34 Structural Overhaul — integração única
+Base v3.33 control. Por pedido do usuário, um PKG e um native.toml, sem novos perfis. Configuração visual compartilhada v3.15 preservada (diff somente log e três diagnósticos). Não alteramos shaders, driver RADV, distância, sombras, reflexão, resolução, população, streaming ou cap de 30. Não prometer 20 FPS sem console.
+## Novo código e escolhas integradas
+- ReXGlue upstream #707/c170d3f: XMASetLoopData usa XMA_LOOP_DATA (12 bytes, endian correto), não contexto de 64 bytes. Backport local, não merge do SDK. Chamada efetiva durante gameplay ainda não confirmada.
+- Adaptação da abordagem stable-binding de CrownParkComputing/rexglue-vmx (docs REXGLUE_FORK_CHANGES.md): hit exato adjacente verificado antes de calcular o slot do cache; não toca nos critérios, invalidation, lifetime, hash fallback nem bindings. Assinatura worker já existente permanece. Não transplantamos o renderer PM4.
+- Limite do cache CPU ocioso sob pressão 32->64 MiB (normal 96 MiB). Compromisso para reduzir churn, hipótese, não ganho comprovado; mantém trim, thresholds e recuperação de emergência. Vigiar extent livre/VA/alloc failures e crashes.
+- Dicionário permanente de constantes OFF (5.67MB poupados/33.84GB copiados no último log; overhead não quantificado). Recipe scan 48->16, estatística I/O OFF (cache de leitura 64 MiB mantido). Prefix reuse v3.33 ON (mesma versão, bank, prefixo estritamente menor, strong owner, offset válido, segment reset; sem hash como prova). Sem mudança de render output intencional.
+- MDCT XMA v3.23 reintroduzido: 4 tamanhos alcançáveis, preserva decode e cleanup. Outros codecs intactos. 
+- Ativa kernels v3.26 peak SSE, v3.27 sparse kick e v3.28 retire vector. Preserva ordem, NaN/DAZ fallback, conclusão síncrona e lifetime. Sem async XMA, sem reverb divergente, sem reset/reuso inseguro de codecs, sem mixer helpers, sem isolamento não validado, sem novo spin, MDI, PGO ou alterações PPC em massa.
+## Evidência host
+42 testes Python; ASan/UBSan: 80000 janelas limitador byte-exact, 1000000 máscaras XMA mesma ordem, 108414 liberações modeladas (40771->492 alocações de vetor), 200000 uploads prefixo (87364 hits sintéticos). Teste extra extrai controle de fluxo real dos bindings com recursos simulados: 16000000 decisões equivalentes, 242154 cálculos de slot evitados (não taxa real). XMA loop: função e structs extraídos, 100000 casos com entrada alocada de 12 bytes, oracle de bits independente, demais bits preservados. Shim de memória/ptr; não API real Orbis.
+FFmpeg final archive relinkado no host: 16384 transformadas (hash d300289767bc842c6cd9dee1360699c52ccc8c457d7864c57b9d26158800035a), 768 frames de silêncio sintético (hash 96a12deebdc8a3421e923d2fc00a649326f0b5167b48ffd231941a415777308c), idênticos ao controle v3.23 anterior. 4 MDCTs, 960 floats vs 16320, não ganho de CPU total. Sem PCM real, sem hardware. Ver logs e source.patch.
+Fontes: https://github.com/rexglue/rexglue-sdk/releases ; https://github.com/CrownParkComputing/Xbox360-Native-Ports/blob/main/docs/REXGLUE_FORK_CHANGES.md
+## Uso
+Instalar GTA4.pkg; substituir /data/LibertyRecomp/native.toml pelo único arquivo da pasta. Manter dados/saves/cache. Jogar normalmente, L3+R3 para benchmark em rua movimentada. Enviar teste-v3.34-structural.log e radv/crash se houver. Comparar FPS real, frametimes, áudio e texturas; não confundir present com frames novos. Sem commit/push.
+
+## Build final
+Orbis 9/9, exit 0. Símbolos ELF confirmam XMA_LOOP_DATA na função exportada e marcador slim-v3.34-structural. SELF magic e staging byte-idêntico; 29 entradas sem dados do jogo e 28 checks OK, zero FAIL. Stubs iguais à v3.32. SHA256SUMS verificado para v3.34, v3.33, v3.15. 
