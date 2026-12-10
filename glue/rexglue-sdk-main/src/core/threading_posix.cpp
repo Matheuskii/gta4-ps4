@@ -12,6 +12,7 @@
 static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC || REX_PLATFORM_PS4, "This file is POSIX-only");
 
 #include <signal.h>
+#include <span>
 
 #include <algorithm>
 #include <atomic>
@@ -58,6 +59,14 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC || REX_PLATFORM_PS4, "This 
 #if REX_PLATFORM_PS4
 static void Ps4ThreadTrace(const char* message) {
   sceKernelDebugOutText(0, message);
+}
+
+REXCVAR_DEFINE_BOOL(ps4_trace_wait_dispatch, false, "PS4",
+                    "Trace sampled kernel wait dispatches to klog");
+static bool TracePs4WaitDispatch(std::atomic<uint64_t>& count) {
+  if (!REXCVAR_GET(ps4_trace_wait_dispatch)) return false;
+  const uint64_t index = count.fetch_add(1, std::memory_order_relaxed);
+  return index < 8 || (index & 0x3FF) == 0;
 }
 #endif
 
@@ -159,9 +168,17 @@ static inline pid_t rex_system_tid() { return pid_t(syscall(SYS_gettid)); }
 // and one spinning holds the core the other needs)
 REXCVAR_DEFINE_INT32(ps4_audio_wait_spin_us, 40, "PS4",
                      "How long the audio threads' waits watch for a signal before they sleep (us)");
+// [ps4 slim] The game's mixing thread alone: with the audio worker on other
+// cores (ps4_audio_worker_cores) its spin holds a core nothing else needs, and
+// a PS4 wake-up costs a good part of a millisecond of each 5.3 ms sound frame.
+REXCVAR_DEFINE_INT32(ps4_audio_mix_wait_spin_us, -1, "PS4",
+                     "How long the game's mixing thread's waits watch for a signal before they "
+                     "sleep (us; -1: ps4_audio_wait_spin_us)");
 REXCVAR_DEFINE_BOOL(ps4_multiwait_events, true, "PS4",
                     "Untimed waits on several objects sleep until one is signalled instead of "
                     "polling every 1 ms");
+REXCVAR_DEFINE_BOOL(ps4_timed_multiwait_events, false, "PS4",
+                    "Also use signal notifications for timed multi-object waits");
 #endif
 #if REX_PLATFORM_PS5 || REX_PLATFORM_PS4
 REXCVAR_DEFINE_INT32(ps5_wait_spin_us, 40, "PS5",
@@ -366,10 +383,7 @@ class PosixConditionBase {
   WaitResult Wait(std::chrono::milliseconds timeout) {
 #if REX_PLATFORM_PS4
     static std::atomic<uint64_t> ps4_condition_wait_trace_count{0};
-    const uint64_t ps4_condition_wait_trace_index =
-        ps4_condition_wait_trace_count.fetch_add(1, std::memory_order_relaxed);
-    const bool ps4_trace_condition_wait = ps4_condition_wait_trace_index < 8 ||
-                                          (ps4_condition_wait_trace_index & 0x3FF) == 0;
+    const bool ps4_trace_condition_wait = TracePs4WaitDispatch(ps4_condition_wait_trace_count);
     if (ps4_trace_condition_wait)
       sceKernelDebugOutText(0, "[PS4 semwait] condition Wait entry\n");
 #endif
@@ -402,6 +416,8 @@ class PosixConditionBase {
 #endif
     if (predicate()) {
       executed = true;
+    } else if (timeout == std::chrono::milliseconds::zero()) {
+      return WaitResult::kTimeout;
     } else {
       if (timeout == std::chrono::milliseconds::max()) {
 #if REX_PLATFORM_PS4
@@ -446,7 +462,7 @@ class PosixConditionBase {
     }
   }
 
-  static std::pair<WaitResult, size_t> WaitMultiple(std::vector<PosixConditionBase*>&& handles,
+  static std::pair<WaitResult, size_t> WaitMultiple(std::span<PosixConditionBase* const> handles,
                                                     bool wait_all,
                                                     std::chrono::milliseconds timeout) {
     assert_true(!handles.empty());
@@ -456,79 +472,85 @@ class PosixConditionBase {
       return std::make_pair(result, 0);
     }
 
+    // A ready object can be consumed before allocating a condition variable
+    // or registering on each handle. The slow path rechecks after registration.
+    if (!wait_all) {
+      for (size_t i = 0; i < handles.size(); ++i) {
+        if (handles[i]->Wait(std::chrono::milliseconds::zero()) == WaitResult::kSuccess)
+          return {WaitResult::kSuccess, i};
+      }
+      if (timeout == std::chrono::milliseconds::zero()) return {WaitResult::kTimeout, 0};
+    }
+
 #if REX_PLATFORM_PS4
-    // [ps4 port] An untimed wait needs no timed condition-variable wait, so it
-    // takes the event-driven path below; the polling loop's 1 ms sleeps are
-    // 1-2 ms on the PS4 (a 1 us nanosleep measured 983 us), and the game's
-    // audio mixer callback waits this way every 5.3 ms frame (CIII: ~1.2 ms
-    // of hand-off per frame, the sound behind real time).
-    if (!(REXCVAR_GET(ps4_multiwait_events) && timeout == std::chrono::milliseconds::max()))
-    {
-    // Orbis' libc++ timed condition-variable wait throws system_error on
-    // ordinary timeout, and unwinding bypasses the local handlers above.
-    // Use the PS4 implementation's bounded polling loop for multiwaits so
-    // audio worker timeouts remain normal WaitResult::kTimeout results.
-    const auto end_time = timeout == std::chrono::milliseconds::max()
-                              ? std::chrono::steady_clock::time_point::max()
-                              : std::chrono::steady_clock::now() + timeout;
-    while (true) {
-      bool all_locked = true;
+    // GTA4 links orbis_condition_variable.cpp, which accepts the console's
+    // ETIMEDOUT. Timed waits can therefore use the same signal registrations
+    // as infinite waits. Retain polling for titles without that SDK fix.
+    const bool event_wait = REXCVAR_GET(ps4_multiwait_events) &&
+        (timeout == std::chrono::milliseconds::max() ||
+         (timeout > std::chrono::milliseconds::zero() && REXCVAR_GET(ps4_timed_multiwait_events)));
+    if (!event_wait) {
+      const auto end_time = timeout == std::chrono::milliseconds::max()
+                                ? std::chrono::steady_clock::time_point::max()
+                                : std::chrono::steady_clock::now() + timeout;
       std::vector<std::unique_lock<std::mutex>> locks;
       locks.reserve(handles.size());
-      for (auto* handle : handles) {
-        locks.emplace_back(handle->mutex_, std::try_to_lock);
-        if (!locks.back().owns_lock()) {
-          all_locked = false;
-          break;
+      while (true) {
+        bool all_locked = true;
+        for (auto* handle : handles) {
+          locks.emplace_back(handle->mutex_, std::try_to_lock);
+          if (!locks.back().owns_lock()) {
+            all_locked = false;
+            break;
+          }
         }
-      }
-      if (!all_locked) {
-        locks.clear();
-        std::this_thread::yield();
-        continue;
-      }
+        if (!all_locked) {
+          locks.clear();
+          if (std::chrono::steady_clock::now() >= end_time) {
+            return {WaitResult::kTimeout, 0};
+          }
+          std::this_thread::yield();
+          continue;
+        }
 
-      size_t first_signaled = std::numeric_limits<size_t>::max();
-      bool condition_met = false;
-      if (wait_all) {
-        condition_met = true;
-        for (size_t i = 0; i < handles.size(); ++i) {
-          if (!handles[i]->signaled()) {
-            condition_met = false;
-            break;
-          }
-          if (first_signaled == std::numeric_limits<size_t>::max()) first_signaled = i;
-        }
-      } else {
-        for (size_t i = 0; i < handles.size(); ++i) {
-          if (handles[i]->signaled()) {
-            first_signaled = i;
-            condition_met = true;
-            break;
-          }
-        }
-      }
-      if (condition_met) {
+        size_t first_signaled = std::numeric_limits<size_t>::max();
+        bool condition_met = false;
         if (wait_all) {
-          for (auto* handle : handles) handle->post_execution();
+          condition_met = true;
+          for (size_t i = 0; i < handles.size(); ++i) {
+            if (!handles[i]->signaled()) {
+              condition_met = false;
+              break;
+            }
+            if (first_signaled == std::numeric_limits<size_t>::max()) first_signaled = i;
+          }
         } else {
-          handles[first_signaled]->post_execution();
+          for (size_t i = 0; i < handles.size(); ++i) {
+            if (handles[i]->signaled()) {
+              first_signaled = i;
+              condition_met = true;
+              break;
+            }
+          }
         }
-        return std::make_pair(WaitResult::kSuccess, first_signaled);
-      }
+        if (condition_met) {
+          if (wait_all) {
+            for (auto* handle : handles) handle->post_execution();
+          } else {
+            handles[first_signaled]->post_execution();
+          }
+          return std::make_pair(WaitResult::kSuccess, first_signaled);
+        }
 
-      locks.clear();
-      const auto now = std::chrono::steady_clock::now();
-      if (now >= end_time) {
-        return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
+        locks.clear();
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= end_time) {
+          return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
+        }
+        const auto sleep_time = std::min<std::chrono::steady_clock::duration>(
+            std::chrono::milliseconds(1), end_time - now);
+        std::this_thread::sleep_for(sleep_time);
       }
-      const auto sleep_time = timeout == std::chrono::milliseconds::max()
-                                  ? std::chrono::milliseconds(1)
-                                  : std::min(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                 end_time - now),
-                                             std::chrono::milliseconds(1));
-      std::this_thread::sleep_for(sleep_time);
-    }
     }
 #endif
 
@@ -541,7 +563,7 @@ class PosixConditionBase {
       handle->external_waiters_.push_back(&waiter);
     }
     struct Unregister {
-      std::vector<PosixConditionBase*>& handles;
+      std::span<PosixConditionBase* const> handles;
       ExternalWaiter* waiter;
       ~Unregister() {
         for (auto* handle : handles) {
@@ -684,9 +706,11 @@ class PosixConditionBase {
     // (the audio threads watch longer: the mixer's hand-offs are every 5.3 ms
     // and a PS4 wake-up costs a good part of a millisecond)
     const uintptr_t self = reinterpret_cast<uintptr_t>(pthread_self());
+    const bool mixer = self == rex::frame_stats::g_audio_mix_thread.load(std::memory_order_relaxed);
+    const int32_t mix_spin_us = REXCVAR_GET(ps4_audio_mix_wait_spin_us);
     const int32_t spin_us =
-        self == rex::frame_stats::g_audio_mix_thread.load(std::memory_order_relaxed) ||
-                self == rex::frame_stats::g_audio_worker_thread.load(std::memory_order_relaxed)
+        mixer && mix_spin_us >= 0 ? mix_spin_us
+        : mixer || self == rex::frame_stats::g_audio_worker_thread.load(std::memory_order_relaxed)
             ? REXCVAR_GET(ps4_audio_wait_spin_us)
             : REXCVAR_GET(ps5_wait_spin_us);
 #else
@@ -738,7 +762,8 @@ class PosixCondition<Event> : public PosixConditionBase {
   bool Signal() override {
     auto lock = std::unique_lock<std::mutex>(mutex_);
     signal_ = true;
-    cond_.notify_all();
+    if (manual_reset_) cond_.notify_all();
+    else cond_.notify_one();
     NotifyExternalWaiters();
     return true;
   }
@@ -776,8 +801,11 @@ class PosixCondition<Semaphore> : public PosixConditionBase {
       *out_previous_count = count_;
     }
     count_ += release_count;
-    cond_.notify_all();
-    NotifyExternalWaiters();
+    if (release_count) {
+      if (release_count == 1) cond_.notify_one();
+      else cond_.notify_all();
+      NotifyExternalWaiters();
+    }
     return true;
   }
 
@@ -785,8 +813,6 @@ class PosixCondition<Semaphore> : public PosixConditionBase {
   inline bool signaled() const override { return count_ > 0; }
   inline void post_execution() override {
     count_--;
-    cond_.notify_all();
-    NotifyExternalWaiters();
   }
   uint32_t count_;
   const uint32_t maximum_count_;
@@ -1459,7 +1485,7 @@ std::chrono::milliseconds ComputeAlertableWaitTimeout(
   if (deadline == std::chrono::steady_clock::time_point::max()) {
     return kAlertablePollSlice;
   }
-  auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+  auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
       deadline - std::chrono::steady_clock::now());
   if (remaining <= std::chrono::milliseconds::zero()) {
     return std::chrono::milliseconds::zero();
@@ -1518,10 +1544,7 @@ PosixWaitHandle* AsPosixWaitHandle(WaitHandle* handle) {
 WaitResult Wait(WaitHandle* wait_handle, bool is_alertable, std::chrono::milliseconds timeout) {
 #if REX_PLATFORM_PS4
   static std::atomic<uint64_t> ps4_wait_trace_count{0};
-  const uint64_t ps4_wait_trace_index =
-      ps4_wait_trace_count.fetch_add(1, std::memory_order_relaxed);
-  const bool ps4_trace_wait = ps4_wait_trace_index < 8 ||
-                              (ps4_wait_trace_index & 0x3FF) == 0;
+  const bool ps4_trace_wait = TracePs4WaitDispatch(ps4_wait_trace_count);
   if (ps4_trace_wait) sceKernelDebugOutText(0, "[PS4 semwait] rex Wait entry\n");
 #endif
 #if REX_PLATFORM_PS5 || REX_PLATFORM_PS4
@@ -1565,11 +1588,8 @@ WaitResult Wait(WaitHandle* wait_handle, bool is_alertable, std::chrono::millise
     if (DispatchCurrentThreadUserCallback()) {
       return WaitResult::kUserCallback;
     }
-    if (HasAlertableTimeoutElapsed(deadline)) {
-      return WaitResult::kTimeout;
-    }
     auto result = posix_wait_handle->condition().Wait(ComputeAlertableWaitTimeout(deadline));
-    if (result != WaitResult::kTimeout) {
+    if (result != WaitResult::kTimeout || HasAlertableTimeoutElapsed(deadline)) {
       return result;
     }
   }
@@ -1600,11 +1620,8 @@ WaitResult SignalAndWait(WaitHandle* wait_handle_to_signal, WaitHandle* wait_han
     if (DispatchCurrentThreadUserCallback()) {
       return WaitResult::kUserCallback;
     }
-    if (HasAlertableTimeoutElapsed(deadline)) {
-      return WaitResult::kTimeout;
-    }
     result = posix_wait_handle_to_wait_on->condition().Wait(ComputeAlertableWaitTimeout(deadline));
-    if (result != WaitResult::kTimeout) {
+    if (result != WaitResult::kTimeout || HasAlertableTimeoutElapsed(deadline)) {
       return result;
     }
   }
@@ -1616,17 +1633,27 @@ std::pair<WaitResult, size_t> WaitMultiple(WaitHandle* wait_handles[], size_t wa
 #if REX_PLATFORM_PS5 || REX_PLATFORM_PS4
   const rex::frame_stats::TitleWaitScope title_wait;
 #endif
-  std::vector<PosixConditionBase*> conditions;
-  conditions.reserve(wait_handle_count);
+  if (!wait_handle_count) return {WaitResult::kFailed, 0};
+  // Covers the nine audio handles and the guest main thread's larger wait sets.
+  std::array<PosixConditionBase*, 64> small;
+  std::vector<PosixConditionBase*> large;
+  if (wait_handle_count > small.size()) large.resize(wait_handle_count);
+  std::span<PosixConditionBase*> conditions(
+      large.empty() ? small.data() : large.data(), wait_handle_count);
   for (size_t i = 0u; i < wait_handle_count; ++i) {
     auto handle = AsPosixWaitHandle(wait_handles[i]);
     if (handle == nullptr) {
       return std::make_pair(WaitResult::kFailed, 0);
     }
-    conditions.push_back(&handle->condition());
+    auto* condition = &handle->condition();
+    // A wait-all cannot acquire the same object's mutex twice.
+    if (wait_all && std::find(conditions.begin(), conditions.begin() + i, condition) != conditions.begin() + i) {
+      return {WaitResult::kFailed, 0};
+    }
+    conditions[i] = condition;
   }
   if (!is_alertable) {
-    return PosixConditionBase::WaitMultiple(std::move(conditions), wait_all, timeout);
+    return PosixConditionBase::WaitMultiple(conditions, wait_all, timeout);
   }
 
   ScopedAlertableState alertable_state_guard(true);
@@ -1635,12 +1662,9 @@ std::pair<WaitResult, size_t> WaitMultiple(WaitHandle* wait_handles[], size_t wa
     if (DispatchCurrentThreadUserCallback()) {
       return std::make_pair(WaitResult::kUserCallback, 0);
     }
-    if (HasAlertableTimeoutElapsed(deadline)) {
-      return std::make_pair(WaitResult::kTimeout, 0);
-    }
-    auto result = PosixConditionBase::WaitMultiple(std::vector<PosixConditionBase*>(conditions),
-                                                   wait_all, ComputeAlertableWaitTimeout(deadline));
-    if (result.first != WaitResult::kTimeout) {
+    auto result = PosixConditionBase::WaitMultiple(conditions, wait_all,
+                                                   ComputeAlertableWaitTimeout(deadline));
+    if (result.first != WaitResult::kTimeout || HasAlertableTimeoutElapsed(deadline)) {
       return result;
     }
   }

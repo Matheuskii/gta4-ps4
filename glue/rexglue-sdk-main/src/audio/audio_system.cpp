@@ -38,6 +38,11 @@
 #include <rex/thread.h>
 #include <rex/cvar.h>
 #include <rex/platform.h>
+#if REX_PLATFORM_PS4
+#include <rex/audio/ps4_cpu_window.h>
+#include <rex/audio/ps4_audio_profile.h>
+#include <rex/ps4_stall_probe.h>
+#endif
 
 #if REX_PLATFORM_MAC && !REX_PLATFORM_IOS
 #include <pthread/qos.h>
@@ -74,6 +79,9 @@ REXCVAR_DEFINE_INT32(ps4_audio_thread_priority, 0, "Audio",
                      "PS4: priority of the audio worker and the game's mixing thread (256 highest, "
                      "700 normal, 767 lowest; 0 = leave them at the default)")
     .range(0, 767);
+REXCVAR_DEFINE_BOOL(ps4_mixer_helpers, false, "Audio",
+                    "PS4: use guest mixer helper threads on cores 1 and 2")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 extern "C" int32_t scePthreadSetprio(pthread_t thread, int prio);
 extern "C" int32_t scePthreadGetprio(pthread_t thread, int32_t* prio);
 // [ps4 port] Raises the calling audio thread above the render threads (as the
@@ -165,6 +173,7 @@ void AudioSystem::WorkerThreadMain() {
 #if REX_PLATFORM_PS4
   rex::frame_stats::g_audio_worker_thread.store(reinterpret_cast<uintptr_t>(pthread_self()),
                                                 std::memory_order_relaxed);
+  if (profile::Enabled()) profile::callback_tid.store(rex::thread::current_thread_system_id(),std::memory_order_relaxed);
   ::Ps4RaiseAudioThreadPriority("worker");
   rex::ps5diag::MarkAudioThread();  // (its own core: ps4_audio_core)
 #endif
@@ -195,10 +204,13 @@ void AudioSystem::WorkerThreadMain() {
     }
 
     if (result.first == rex::thread::WaitResult::kTimeout) {
+      // WaitAny already slept. Re-arm the interruptible wait immediately so
+      // an arriving mixer credit can wake us after an idle interval.
       if (diag_pump_count < 5) {
         REXAPU_NOISY_DEBUG(
             "AudioWorker: WaitAny timed out (no semaphore signals)");
       }
+      continue;
     }
 
     if (result.first == thread::WaitResult::kSuccess && result.second == kMaximumClientCount) {
@@ -246,9 +258,24 @@ void AudioSystem::WorkerThreadMain() {
             client_callback_arg);
         handoff::Span handoff_callback("guest-mixer", index, client_callback, client_callback_arg);
         uint64_t args[] = {client_callback_arg};
+#if REX_PLATFORM_PS4
+        ps4::SampleCpu(ps4::callback_cpu_us);
+        const auto stall_mark = rex::ps4_probe::Begin();
+#endif
         const auto callback_begin = std::chrono::steady_clock::now();
-        function_dispatcher_->Execute(worker_thread_->thread_state(), client_callback, args,
-                                      rex::countof(args));
+        {
+#if REX_PLATFORM_PS4
+          profile::Span measured(profile::kCallback);
+#endif
+          function_dispatcher_->Execute(worker_thread_->thread_state(), client_callback, args,
+                                        rex::countof(args));
+        }
+#if REX_PLATFORM_PS4
+        if (profile::Enabled()) profile::last_callback_ns.store(rex::frame_stats::NowNs(),std::memory_order_relaxed);
+#endif
+#if REX_PLATFORM_PS4
+        rex::ps4_probe::End(rex::ps4_probe::Kind::kMixer, stall_mark, index, client_callback);
+#endif
         const uint64_t callback_us = uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - callback_begin).count());
         g_mixer_callbacks.fetch_add(1, std::memory_order_relaxed);
@@ -277,7 +304,14 @@ void AudioSystem::WorkerThreadMain() {
 
     if (!pumped) {
       SCOPE_profile_cpu_i("apu", "Sleep");
+#if REX_PLATFORM_PS4
+      // An alertable wait can return an APC without consuming a mixer credit.
+      // Re-arm immediately; a 500 ms sleep here starves the audio producer.
+      if (result.first != rex::thread::WaitResult::kUserCallback)
+        rex::thread::Sleep(std::chrono::milliseconds(1));
+#else
       rex::thread::Sleep(std::chrono::milliseconds(500));
+#endif
     }
   }
   worker_running_ = false;
@@ -386,11 +420,11 @@ X_STATUS AudioSystem::RegisterClient(uint32_t callback, uint32_t callback_arg, s
 void AudioSystem::SubmitFrame(size_t index, uint32_t samples_ptr) {
   SCOPE_profile_cpu_f("apu");
 
-  static uint32_t submit_count = 0;
-  if (submit_count < 10) {
+  static std::atomic<uint32_t> submit_count{0};
+  if (submit_count.load(std::memory_order_relaxed) < 10 &&
+      submit_count.fetch_add(1, std::memory_order_relaxed) < 10) {
     REXAPU_DEBUG("AudioSystem::SubmitFrame called: index={} samples_ptr={:08X}", index,
                  samples_ptr);
-    submit_count++;
   }
 
   std::shared_ptr<AudioDriver> driver;

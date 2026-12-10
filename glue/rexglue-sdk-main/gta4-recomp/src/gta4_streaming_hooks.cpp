@@ -1,3 +1,4 @@
+#include "gta4_guest_fma.h"
 #include "gta4_streaming_hooks.h"
 #include "gta4_streaming_policy.h"
 #include "gta4_streaming_trace_policy.h"
@@ -40,6 +41,11 @@ REXCVAR_DEFINE_DOUBLE(gta4_streaming_preload_max, 250.0, "GTA IV/Streaming",
 REXCVAR_DEFINE_UINT32(gta4_streaming_prefetch_pending_limit, 256, "GTA IV/Streaming",
                       "Stop extending speculative margins at this pending count; keep original requests")
     .range(16, 4096).lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+#if REX_PLATFORM_PS4
+REXCVAR_DEFINE_BOOL(ps4_streaming_auto_trace, true, "GTA IV/Diagnostics",
+                    "Record the default PS4 streaming CSV when no explicit path is configured")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+#endif
 REXCVAR_DEFINE_STRING(gta4_streaming_trace_path, "", "GTA IV/Diagnostics",
                       "Optional bounded CSV streaming lifecycle trace; empty disables recording")
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
@@ -377,7 +383,7 @@ void Initialize(uint8_t* base) {
     // The carousel run has not entered the world, so retain the bounded
     // streaming lifecycle trace on PS4 even when the optional CVar is unset.
     // Overwrite this fixed probe path on each launch so repeat installs work.
-    if (path.empty()) {
+    if (path.empty() && REXCVAR_GET(ps4_streaming_auto_trace)) {
       path = "/data/LibertyRecomp/logs/gta4-streaming-HC.csv";
       using_default_probe_path = true;
     }

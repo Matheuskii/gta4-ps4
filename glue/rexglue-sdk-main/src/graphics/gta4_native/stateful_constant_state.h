@@ -332,39 +332,56 @@ class ConstantSnapshotPool {
                                                    std::memory_order_relaxed));
   }
 
+  struct LocalBatch {
+    std::array<Node*, 32> nodes{};
+    size_t count=0;
+    ~LocalBatch(){while(count)Release(nodes[--count]);}
+  };
+
  public:
   static std::shared_ptr<const std::vector<uint8_t>> Copy(const std::vector<uint8_t>& source,
                                                           size_t copy_bytes = SIZE_MAX) {
     copy_bytes = std::min(copy_bytes, source.size());
     State& st = state();
     Node* node = nullptr;
-    {
+    // Register sizes and refill under the original mutex, not every draw.
+    // Each allocating thread owns its small batch; deallocation still uses
+    // the published returned-list path. No additional allocating thread is
+    // introduced into ConstantVersionResource.
+    static thread_local std::array<LocalBatch,kMaximumLists> batches;
+    SizeList* list = Find(st,source.size());
+    if(!list) {
       std::lock_guard lock(st.allocate);
-      SizeList* list = Find(st, source.size());
-      if (!list) {
-        const size_t count = st.count.load(std::memory_order_relaxed);
-        if (count < kMaximumLists) {
-          list = &st.lists[count];
-          list->size = source.size();
-          st.count.store(count + 1, std::memory_order_release);
+      list=Find(st,source.size());
+      if(!list) {
+        const size_t count=st.count.load(std::memory_order_relaxed);
+        if(count<kMaximumLists) {
+          list=&st.lists[count];
+          list->size=source.size();
+          st.count.store(count+1,std::memory_order_release);
         }
       }
-      if (list) {
-        if (list->local.empty()) {
-          Node* taken = list->returned.exchange(nullptr, std::memory_order_acquire);
-          uint32_t taken_count = 0;
-          for (; taken; ++taken_count) {
-            Node* next = taken->next;
+    }
+    if(list) {
+      auto& batch=batches[size_t(list-st.lists.data())];
+      if(!batch.count) {
+        std::lock_guard lock(st.allocate);
+        if(list->local.empty()) {
+          Node* taken=list->returned.exchange(nullptr,std::memory_order_acquire);
+          uint32_t taken_count=0;
+          for(;taken;++taken_count) {
+            Node* next=taken->next;
             list->local.push_back(taken);
-            taken = next;
+            taken=next;
           }
-          if (taken_count) list->returned_count.fetch_sub(taken_count, std::memory_order_relaxed);
+          if(taken_count)list->returned_count.fetch_sub(taken_count,std::memory_order_relaxed);
         }
-        if (!list->local.empty()) {
-          node = list->local.back();
+        while(batch.count<batch.nodes.size()&&!list->local.empty()) {
+          batch.nodes[batch.count++]=list->local.back();
           list->local.pop_back();
         }
       }
+      if(batch.count)node=batch.nodes[--batch.count];
     }
     if (node) {
       std::memcpy(node->bytes.data(), source.data(), copy_bytes);

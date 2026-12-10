@@ -42,11 +42,26 @@ import shutil
 from pathlib import Path
 from xml.etree import ElementTree as ET
 repo, stage = map(Path, sys.argv[1:])
-paths = [node.attrib['targ_path'] for node in ET.parse(stage/'pkg.gp4').findall('./files/file')]
+manifest = stage/'pkg.gp4'
+tree = ET.parse(manifest)
+files = tree.getroot().find('./files')
+seeds = [node for node in files if node.attrib['targ_path'].startswith('shader_cache_seed/')]
+if seeds and not all((repo/'ps4/package'/node.attrib['targ_path']).is_file() for node in seeds):
+    for node in seeds:
+        files.remove(node)
+    rootdir = tree.getroot().find('./rootdir')
+    for node in list(rootdir):
+        if node.attrib.get('targ_name') == 'shader_cache_seed':
+            rootdir.remove(node)
+    tree.write(manifest, encoding='utf-8', xml_declaration=True)
+    print('Local shader cache seed unavailable; packaging without it')
+paths = [node.attrib['targ_path'] for node in files.findall('file')]
 if len(paths) != len(set(paths)) or any(p.startswith('game/') or '/game/' in p for p in paths):
     raise SystemExit('GP4 contains duplicates or game data')
 for p in paths:
-    if p.startswith('Resources/button_prompts/'):
+    if p.startswith('shader_cache_seed/gta4-native/545407f2/'):
+        source = repo/'ps4/package'/p
+    elif p.startswith('Resources/button_prompts/'):
         source = repo/'LibertyRecompLib/private/button_prompts'/Path(p).relative_to('Resources/button_prompts')
     elif p.startswith('Resources/font_atlases/'):
         source = repo/'LibertyRecompLib/font_atlases'/Path(p).relative_to('Resources/font_atlases')

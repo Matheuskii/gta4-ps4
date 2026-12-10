@@ -739,6 +739,10 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
 
   VkPhysicalDeviceFeatures enabled_features = {};
   device_create_info.pEnabledFeatures = &enabled_features;
+#if REX_PLATFORM_PS4
+  // Optional core feature. Never enable a feature not reported by RADV.
+  enabled_features.multiDrawIndirect = supported_features.multiDrawIndirect;
+#endif
 
 #define XE_UI_VULKAN_LIMIT(name)                     \
   device->properties_.name = properties.limits.name; \

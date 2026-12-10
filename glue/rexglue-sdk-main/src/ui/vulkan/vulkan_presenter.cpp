@@ -31,6 +31,12 @@
 #include <rex/assert.h>
 #include <rex/chrono/clock.h>
 #include <rex/cvar.h>
+#if REX_PLATFORM_PS4
+#include <rex/ui/ps4_present_cadence.h>
+REXCVAR_DEFINE_BOOL(ps4_present_cadence_stats, false, "PS4", "Report real guest publication cadence at successful Vulkan queue-present; not physical scanout")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+#endif
+
 #include <rex/diagnostics/policy.h>
 #include <rex/diagnostics/gpu_flight_recorder.h>
 #include <rex/logging.h>
@@ -3208,6 +3214,32 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
   }
   if (present_result == VK_SUCCESS || present_result == VK_SUBOPTIMAL_KHR) {
     const uint64_t publication = guest_output_properties.provenance.publication_serial;
+#if REX_PLATFORM_PS4
+    if (REXCVAR_GET(ps4_present_cadence_stats)) {
+      // The existing paint owner serializes the present call. TLS avoids
+      // sharing diagnostic state across paint owners or presenter instances.
+      static thread_local const VulkanPresenter* owner = nullptr;
+      static thread_local uint64_t epoch = 0;
+      static thread_local Ps4Cadence cadence;
+      if (owner != this || epoch != diagnostic_swapchain_epoch_) {
+        cadence = {};
+        owner = this;
+        epoch = diagnostic_swapchain_epoch_;
+      }
+      const auto now = FramePacerNowNs();
+      cadence.Note(now, publication,
+          guest_output_pass_recorded && !selected_generated_frame &&
+          !rex::frame_stats::g_frame_generation_active.load(std::memory_order_relaxed));
+      if (cadence.Ready(now)) {
+        REXLOG_WARN("ps4 present-cadence: epoch={} wall-us={} unique={} repeat={} skipped-publications={} other={} discontinuities={} intervals={} interval-sum-us={} p50-ms-bucket={} p95-ms-bucket={} max-us={} serial={} frame={}",
+                    epoch,(now-cadence.begin)/1000,cadence.unique,cadence.repeat,cadence.missing,
+                    cadence.other,cadence.discontinuities,cadence.interval_count,cadence.interval_sum_us,
+                    cadence.Quantile(50),cadence.Quantile(95),cadence.maximum_us,publication,
+                    guest_output_properties.provenance.submitted_frame);
+        cadence.ResetWindow(now);
+      }
+    }
+#endif
     if (selected_generated_frame && !guest_output_pass_recorded) {
       // A successfully presented fallback clear is not delivery of the pair.
       // Keep the same stage pending and retry through the common pacer.

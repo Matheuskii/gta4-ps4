@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <cstdint>
+#include <iterator>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -21,8 +23,11 @@ template <typename Key, typename Result, typename Hash>
 class NativePipelineCompiler {
  public:
   using Compile = std::function<Result()>;
-  explicit NativePipelineCompiler(size_t capacity, std::function<void()> idle = {})
-      : capacity_(std::max<size_t>(capacity, 1)), idle_(std::move(idle)),
+  explicit NativePipelineCompiler(size_t capacity, std::function<void()> idle = {},
+                                  size_t speculative_capacity = SIZE_MAX)
+      : capacity_(std::max<size_t>(capacity, 1)),
+        speculative_capacity_(std::min(capacity_, speculative_capacity)),
+        idle_(std::move(idle)),
         thread_([this] { Run(); }) {}
   ~NativePipelineCompiler() { Stop(); }
   NativePipelineCompiler(const NativePipelineCompiler&) = delete;
@@ -33,18 +38,22 @@ class NativePipelineCompiler {
     if (stopping_) {
       return false;
     }
-    if (jobs_.contains(key)) {
+    if (const auto found = jobs_.find(key); found != jobs_.end()) {
+      if (demanded) Promote(key, *found->second);
       return true;
     }
+    if (!demanded && jobs_.size() >= speculative_capacity_) return false;
     if (jobs_.size() >= capacity_) {
-      if (!demanded || queue_.empty()) {
-        return false;
-      }
-      // Drop only an unstarted speculative recipe to admit an exact first use.
-      jobs_.erase(queue_.back());
-      queue_.pop_back();
+      if (!demanded) return false;
+      // Never evict a demanded job (including a previously promoted recipe).
+      const auto victim = std::find_if(queue_.rbegin(), queue_.rend(),
+          [&](const Key& queued) { return !jobs_.at(queued)->demanded; });
+      if (victim == queue_.rend()) return false;
+      jobs_.erase(*victim);
+      queue_.erase(std::next(victim).base());
     }
     auto job = std::make_shared<Job>();
+    job->demanded = demanded;
     job->compile = std::move(compile);
     jobs_.emplace(key, job);
     if (demanded) {
@@ -66,12 +75,7 @@ class NativePipelineCompiler {
     }
     const auto job = found->second;
     if (wait && !job->result) {
-      const auto queued = std::find(queue_.begin(), queue_.end(), key);
-      if (queued != queue_.end() && queued != queue_.begin()) {
-        queue_.erase(queued);
-        queue_.push_front(key);
-      }
-      changed_.notify_all();
+      Promote(key, *job);
       changed_.wait(lock, [&] { return job->result.has_value() || stopping_; });
     }
     if (!job->result) {
@@ -120,7 +124,18 @@ class NativePipelineCompiler {
   struct Job {
     Compile compile;
     std::optional<Result> result;
+    bool demanded = false;
   };
+  // Caller owns mutex_. A waiter can no longer be orphaned by eviction.
+  void Promote(const Key& key, Job& job) {
+    job.demanded = true;
+    const auto queued = std::find(queue_.begin(), queue_.end(), key);
+    if (queued != queue_.end() && queued != queue_.begin()) {
+      queue_.erase(queued);
+      queue_.push_front(key);
+    }
+    changed_.notify_all();
+  }
   void Run() {
     std::unique_lock lock(mutex_);
     for (;;) {
@@ -160,6 +175,7 @@ class NativePipelineCompiler {
   }
 
   const size_t capacity_;
+  const size_t speculative_capacity_;
   std::function<void()> idle_;
   mutable std::mutex mutex_;
   std::condition_variable changed_;

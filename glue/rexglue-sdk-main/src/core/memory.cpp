@@ -90,7 +90,10 @@ void copy_and_swap_16_unaligned(void* dest_ptr, const void* src_ptr, size_t coun
   }
   REX_WORKAROUND_CONSTANT_RETURN_IF(count % 8 == 0);
   for (; i < count; ++i) {  // handle residual elements
-    dest[i] = byte_swap(src[i]);
+    uint16_t word;
+    std::memcpy(&word, static_cast<const uint8_t*>(src_ptr) + i * sizeof(word), sizeof(word));
+    word = byte_swap(word);
+    std::memcpy(static_cast<uint8_t*>(dest_ptr) + i * sizeof(word), &word, sizeof(word));
   }
 }
 
@@ -129,7 +132,10 @@ void copy_and_swap_32_unaligned(void* dest_ptr, const void* src_ptr, size_t coun
   }
   REX_WORKAROUND_CONSTANT_RETURN_IF(count % 4 == 0);
   for (; i < count; ++i) {  // handle residual elements
-    dest[i] = byte_swap(src[i]);
+    uint32_t word;
+    std::memcpy(&word, static_cast<const uint8_t*>(src_ptr) + i * sizeof(word), sizeof(word));
+    word = byte_swap(word);
+    std::memcpy(static_cast<uint8_t*>(dest_ptr) + i * sizeof(word), &word, sizeof(word));
   }
 }
 
@@ -198,7 +204,10 @@ void copy_and_swap_16_in_32_unaligned(void* dest_ptr, const void* src_ptr, size_
   }
   REX_WORKAROUND_CONSTANT_RETURN_IF(count % 4 == 0);
   for (; i < count; ++i) {  // handle residual elements
-    dest[i] = (src[i] >> 16) | (src[i] << 16);
+    uint32_t word;
+    std::memcpy(&word, static_cast<const uint8_t*>(src_ptr) + i * sizeof(word), sizeof(word));
+    word = (word >> 16) | (word << 16);
+    std::memcpy(static_cast<uint8_t*>(dest_ptr) + i * sizeof(word), &word, sizeof(word));
   }
 }
 

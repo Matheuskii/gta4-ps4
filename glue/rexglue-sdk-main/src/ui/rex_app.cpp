@@ -54,6 +54,11 @@
 #include <cstdio>
 #include <orbis/libkernel.h>
 #include <rex/frame_stats.h>
+#include <rex/ps4_frame_timing.h>
+#include <rex/ps4_stall_probe.h>
+extern void Ps4BenchmarkGuestMapping();
+REXCVAR_DEFINE_BOOL(ps4_guest_mapping_benchmark, false, "PS4", "Compare two alignments at startup");
+#include <chrono>
 #include <sys/stat.h>
 #endif
 #include <imgui.h>
@@ -68,6 +73,9 @@ REXCVAR_DEFINE_BOOL(ps5_perf_capture, false, "PS5",
                     "Profile the renderer for a few minutes (read at startup, see windowed_app_main_sdl.cpp)");
 #endif
 #if REX_PLATFORM_PS4
+REXCVAR_DEFINE_UINT32(ps4_gpu_capture_frame, 0, "PS4",
+                      "Write the GPU flight recorder at this submitted frame (0 disables capture)")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 REXCVAR_DEFINE_BOOL(ps4_fps_counter, false, "PS4",
                     "Show the game's frame rate and frame time in the top left corner");
 
@@ -91,8 +99,8 @@ class Ps4FpsCounterDialog final : public rex::ui::ImGuiDialog {
       window_start_ns_ = now;
       window_presents_ = presents;
     }
-    const double frame_ms =
-        rex::frame_stats::g_last_frame_us.load(std::memory_order_relaxed) / 1000.0;
+    const uint64_t sample = rex::ps4_frame_timing::last_present.load(std::memory_order_relaxed);
+    const double frame_ms = static_cast<uint32_t>(sample) / 1000.0;
     ImGui::SetNextWindowPos(ImVec2(16.0f, 16.0f), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.45f);
     constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
@@ -101,7 +109,7 @@ class Ps4FpsCounterDialog final : public rex::ui::ImGuiDialog {
                                         ImGuiWindowFlags_AlwaysAutoResize;
     if (ImGui::Begin("##PS4FpsCounter", nullptr, kFlags)) {
       ImGui::SetWindowFontScale(2.0f);
-      ImGui::Text("%.1f FPS  %.0f ms", fps_, frame_ms);
+      ImGui::Text("%.1f FPS  %.0f ms  #%u", fps_, frame_ms, static_cast<uint32_t>(sample >> 32));
     }
     ImGui::End();
   }
@@ -133,7 +141,11 @@ void Ps4ReXAppStartupLog(const char* message) {
 
 // --- ReXApp ---
 
-ReXApp::~ReXApp() = default;
+ReXApp::~ReXApp() {
+#if REX_PLATFORM_PS4
+  rex::ps4_probe::Stop();
+#endif
+}
 
 ReXApp::ReXApp(ui::WindowedAppContext& ctx, std::string_view name, PPCImageInfo ppc_info,
                std::string_view usage)
@@ -164,12 +176,7 @@ system::AchievementManager& ReXApp::achievements() const {
 bool ReXApp::OnInitialize() {
 #if REX_PLATFORM_PS4
   mkdir("/data/LibertyRecomp/logs", 0777);
-  setenv("REX_GPU_FLIGHT_TRACE_PATH",
-         "/data/LibertyRecomp/logs/gta4-gpu-flight-20261028-GV.jsonl", 1);
-  Ps4ReXAppStartupLog("BUILD_MARKER ps4-paths-record-focus-20261031-XXXVI");
-  Ps4ReXAppStartupLog(diagnostics::gpu_flight::IsEnabled()
-                          ? "GPU flight trace file opened"
-                          : "GPU flight trace file unavailable");
+  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.35-dev-automation");
 #endif
   if (!SetupEnvironment()) {
 #if REX_PLATFORM_PS4
@@ -178,6 +185,53 @@ bool ReXApp::OnInitialize() {
     return false;
   }
 #if REX_PLATFORM_PS4
+  rex::ps4_probe::Start();
+  if (REXCVAR_GET(ps4_guest_mapping_benchmark)) Ps4BenchmarkGuestMapping();
+  const uint32_t capture_frame = REXCVAR_GET(ps4_gpu_capture_frame);
+  if (capture_frame && !std::getenv("REX_GPU_FLIGHT_TRACE_PATH")) {
+    const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    const auto path = fmt::format("/data/LibertyRecomp/logs/gta4-gpu-flight-{}.jsonl", stamp);
+    setenv("REX_GPU_FLIGHT_TRACE_PATH", path.c_str(), 0);
+  }
+  REXLOG_WARN("ps4 build: slim-v3.35-dev-automation config={} present={} tutorial-backdrop={} "
+              "timed-multiwait={} legacy-draw-diag={} draw-distance={} dynamic-lod={} min-factor={} shadow-min-indices={} gpu-capture-frame={} flight={} "
+              "pacing={} capture-split={} cpu-sampler={} texture-stall={} semaphore-history={} shadow-interval={}",
+              config_path_.string(), std::filesystem::exists(config_path_),
+              cvar::GetFlagByName("ps4_help_backdrop"), cvar::GetFlagByName("ps4_timed_multiwait_events"),
+              cvar::GetFlagByName("ps4_legacy_draw_diagnostics"),
+              cvar::GetFlagByName("gta4_draw_distance_scale"), cvar::GetFlagByName("gta4_dynamic_draw_distance"),
+              cvar::GetFlagByName("gta4_dynamic_draw_distance_min"),
+              cvar::GetFlagByName("gta4_native_shadow_min_indices"), capture_frame,
+              diagnostics::gpu_flight::IsEnabled(), cvar::GetFlagByName("ps4_frame_pacing_stats"),
+              cvar::GetFlagByName("ps4_capture_split"), cvar::GetFlagByName("ps4_cpu_sampler"),
+              cvar::GetFlagByName("ps4_texture_stall_stats"), cvar::GetFlagByName("ps4_semaphore_history"),
+              cvar::GetFlagByName("gta4_native_shadow_interval"));
+  REXLOG_WARN("ps4 profile: fps-limit={} streaming-modern={} streaming-deadline={} "
+              "streaming-budget={} texture-audit={} recorder-slow-phases={} "
+              "gpu-detile={} mixer-helpers={} audio-core={} audio-priority={} audio-frames={} periodic-trace={}",
+              cvar::GetFlagByName("gta4_frame_limit"), cvar::GetFlagByName("gta4_streaming_modern"),
+              cvar::GetFlagByName("gta4_streaming_deadline_order"), cvar::GetFlagByName("gta4_streaming_budget_scale"),
+              cvar::GetFlagByName("ps4_texture_full_audit"), cvar::GetFlagByName("ps4_recorder_stall_split"),
+              cvar::GetFlagByName("gta4_native_gpu_detile"), cvar::GetFlagByName("ps4_mixer_helpers"),
+              cvar::GetFlagByName("ps4_audio_core"), cvar::GetFlagByName("ps4_audio_thread_priority"),
+              cvar::GetFlagByName("ps5_audio_frames"), cvar::GetFlagByName("ps4_periodic_frame_trace"));
+  REXLOG_WARN("ps4 unified: read-cache-mb={} malloc-spin-only={} native-qsort={} native-aes={} "
+              "native-atof={} native-pool-find={} native-guest-fma={} global-lock-spin={} renderer-one-module={}",
+              cvar::GetFlagByName("ps4_read_cache_mb"), cvar::GetFlagByName("ps4_malloc_lock_spin_only"),
+              cvar::GetFlagByName("ps4_native_qsort"), cvar::GetFlagByName("ps4_native_aes"),
+              cvar::GetFlagByName("ps4_native_atof"), cvar::GetFlagByName("ps4_native_pool_find"),
+              cvar::GetFlagByName("ps4_native_guest_fma"), cvar::GetFlagByName("ps4_global_lock_spin"),
+              cvar::GetFlagByName("ps4_renderer_one_module"));
+  REXLOG_WARN("ps4 reference: ring-aware={} arena-recycle={} preventive-pressure={} "
+              "persistent-budget={} cached-binding-reuse={}",
+              cvar::GetFlagByName("ps4_ring_aware_constants"), cvar::GetFlagByName("ps4_constant_arena_recycle"),
+              cvar::GetFlagByName("ps4_preventive_memory_pressure"), cvar::GetFlagByName("ps4_persistent_buffer_budget_mb"),
+              cvar::GetFlagByName("ps4_cached_binding_reuse"));
+  REXLOG_WARN("ps4 va config: preventive={} image-pool={} hdr-pool={} host-present-cap={} gpu-profile={}",
+              cvar::GetFlagByName("ps4_va_preventive"), cvar::GetFlagByName("ps4_image_suballocation"),
+              cvar::GetFlagByName("ps4_hdr_suballocation"), cvar::GetFlagByName("ps4_host_present_cap"),
+              cvar::GetFlagByName("ps4_gpu_profile_on_boot"));
   Ps4ReXAppStartupLog("SetupEnvironment complete; SetupPresentation begin");
 #endif
   if (!SetupPresentation()) {
@@ -283,6 +337,12 @@ bool ReXApp::SetupEnvironment() {
 
   // Late-phase logging
   std::string log_file_cvar = REXCVAR_GET(log_file);
+#if REX_PLATFORM_PS4
+  if (!log_file_cvar.empty() && std::filesystem::path(log_file_cvar).is_relative()) {
+    log_file_cvar = (std::filesystem::path("/data/LibertyRecomp/logs") /
+                    std::filesystem::path(log_file_cvar).filename()).string();
+  }
+#endif
   std::string log_level_str = REXCVAR_GET(log_level);
   if (REXCVAR_GET(log_verbose) && log_level_str == "info")
     log_level_str = "trace";
@@ -305,6 +365,12 @@ bool ReXApp::SetupEnvironment() {
     // seal the bundle.  Keep mutable diagnostics with the rest of the title's
     // user data instead.
     log_config.log_dir = (user_dir / "logs").string();
+#if REX_PLATFORM_PS4
+    // Put the title's default runtime log alongside the PS4 traces and profile.
+    // Explicit log paths and custom user roots retain their configured locations.
+    if (user_data_cvar.empty() && config_path_ == "/data/LibertyRecomp/native.toml")
+      log_config.log_dir = "/data/LibertyRecomp/logs";
+#endif
 #else
     log_config.log_dir = (exe_dir / "logs").string();
 #endif
@@ -323,6 +389,18 @@ bool ReXApp::SetupEnvironment() {
   rex::InitLogging(log_config);
 #if REX_PLATFORM_PS5 || REX_PLATFORM_PS4
   if (REXCVAR_GET(log_flush_interval) <= 0) spdlog::flush_every(std::chrono::seconds(2));
+#if REX_PLATFORM_PS4
+  const std::string log_target =
+      log_config.log_file
+          ? std::string(log_config.log_file)
+          : (std::filesystem::path(log_config.log_dir) /
+             (log_config.app_name + "_NNN.log"))
+                .string();
+  REXLOG_WARN("ps4 log: target={} level={} rotate-mb={} retained-files={} flush-seconds={}",
+              log_target, log_level_str, REXCVAR_GET(log_max_file_size_mb),
+              REXCVAR_GET(log_max_files),
+              REXCVAR_GET(log_flush_interval) > 0 ? REXCVAR_GET(log_flush_interval) : 2);
+#endif
 #endif
   rex::RegisterLogLevelCallback();
 
@@ -333,6 +411,12 @@ bool ReXApp::SetupEnvironment() {
 
   if (std::filesystem::exists(config_path_))
     REXLOG_INFO("Loaded config: {}", config_path_.filename().string());
+#if REX_PLATFORM_PS4
+  else
+    REXLOG_WARN("Config file not found: {}. Using built-in PS4-safe defaults; copy "
+                "ps4/configs/native.toml from the release to this path for the tested settings.",
+                config_path_.string());
+#endif
 
   REXLOG_INFO("{} starting", GetName());
   if (!game_data_root_.empty()) {
@@ -863,6 +947,9 @@ void ReXApp::OnDestroy() {
   input_capture_->stopping.store(true, std::memory_order_release);
   // Notify subclass before cleanup
   OnShutdown();
+#if REX_PLATFORM_PS4
+  rex::ps4_probe::Stop();
+#endif
 
   // Unregister overlay keybinds before destroying dialogs
   rex::ui::UnregisterBind("bind_debug_overlay");

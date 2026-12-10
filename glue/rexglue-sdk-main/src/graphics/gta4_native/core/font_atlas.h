@@ -9,7 +9,11 @@ inline constexpr uint32_t kFontAtlasExtent = 2048;
 inline constexpr uint32_t kFontMipLevels = 5;
 inline constexpr size_t kFontIdentityBytes = 262144;
 enum class VectorFontSet : size_t { kGta4, kTlad, kTbogt };
-struct VectorFontAtlas { const char* filename = nullptr; std::vector<uint8_t> alpha; };
+struct VectorFontAtlas {
+  const char* filename = nullptr;
+  std::vector<uint8_t> alpha;
+  std::vector<uint8_t> mip_tail;
+};
 const char* VectorFontSetName(VectorFontSet set);
 VectorFontSet SelectVectorFontSet(size_t atlas_index, uint64_t stock_identity_hash);
 // Existing identity table was derived from a 16-byte alignment prefix. Keep

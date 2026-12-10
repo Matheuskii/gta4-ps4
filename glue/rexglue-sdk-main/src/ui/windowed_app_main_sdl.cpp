@@ -1,3 +1,4 @@
+#include <rex/ps4_stall_probe.h>
 /**
  * @file        ui/windowed_app_main_sdl.cpp
  * @brief       Entry point for windowed applications (SDL3 windowing)
@@ -21,6 +22,7 @@
 #include <rex/diagnostics/gpu_flight_recorder.h>
 #include <rex/diagnostics/policy.h>
 #include <rex/logging.h>
+#include <rex/thread/mutex.h>
 #include <rex/platform.h>
 #if REX_PLATFORM_PS4
 #include <cstdarg>
@@ -90,6 +92,20 @@ int RunWindowedApp(int argc, char** argv) {
     // malloc refusals), and "vulkan" named and traced every GPU object.
     // diagnostics_categories in native.toml still turns them back on.
     if (!diagnostics) diagnostics = true, categories = "logging";
+    if (FILE* config = std::fopen("/data/LibertyRecomp/native.toml", "r")) {
+      char line[256];
+      while (std::fgets(line, sizeof(line), config)) {
+        char value[16]{};
+        if (std::sscanf(line, " ps4_gpu_profile_on_boot = %15[a-z]", value) == 1 &&
+            std::strcmp(value, "true") == 0) {
+          // This opt-in capture intentionally uses only the native profiler.
+          diagnostics = true;
+          categories = "logging,native-profiler";
+          break;
+        }
+      }
+      std::fclose(config);
+    }
 #endif
 #if REX_PLATFORM_PS5
     // [ps5 port] No command line on the PS5: the log is on unless the hub's
@@ -249,6 +265,7 @@ static void Ps4TerminateWithLog() {
   }
   if (FILE* f = std::fopen("/data/gta4-ps4-startup-error.log", "w")) {
     std::fprintf(f, "%s\n", text);
+    for (int i = 0; i < frame_count; ++i) std::fprintf(f, "#%02d %p\n", i, frames[i]);
     std::fclose(f);
   }
   std::_Exit(EXIT_FAILURE);
@@ -667,9 +684,47 @@ int main(int argc, char* argv[]) {
 #include <thread>
 #include <rex/frame_stats.h>
 #include <rex/ps5_diag.h>
+#include <rex/ps4_dev_automation.h>
+#include <ctime>
+#include <unistd.h>
+REXCVAR_DEFINE_BOOL(ps4_dev_auto_benchmark, false, "PS4", "Automatically measure gameplay candidates");
+REXCVAR_DEFINE_INT32(ps4_dev_benchmark_seconds, 185, "PS4", "Automatic benchmark segment duration").range(60, 900);
+REXCVAR_DEFINE_BOOL(ps4_dev_remote_control, false, "PS4", "Allow bounded local diagnostic requests from the FTP bridge");
+REXCVAR_DEFINE_BOOL(ps4_gpu_profile_on_boot, false, "PS4",
+    "Opt-in boot profile, enabling native timestamp capture before diagnostics policy is frozen")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 REXCVAR_DEFINE_BOOL(ps4_cpu_sampler, true, "PS4",
                     "Sample where each thread spends its time (100 times a second) and log the "
                     "busiest code every 30 s");
+// [ps4 slim] The freezes (logs 011/012: 200+ frames over 100 ms, most of them
+// the main thread waiting on the game's other threads) are spikes the 30 s
+// profile averages away: while one lasts, where every thread is.
+namespace rex::ps5diag {
+extern std::atomic<uint32_t> g_benchmark_toggles;
+extern std::atomic<uint64_t> g_audio_gaps_total, g_audio_silent_frames_total;
+}  // namespace rex::ps5diag
+REXCVAR_DEFINE_BOOL(ps4_main_stack_on_freeze, false, "PS4",
+                    "When no frame came for 300 ms, the main thread's stack (twice, 150 ms apart; "
+                    "30 at most, 5 s apart)");
+REXCVAR_DEFINE_BOOL(ps4_slow_frame_report, false, "PS4",
+                    "Per slow frame (150 ms or more between presents): where every thread was "
+                    "during it, from the CPU sampler (ps4_cpu_sampler); 80 at most, 2 s apart");
+REXCVAR_DEFINE_INT32(ps4_freeze_snapshot_ms, 150, "PS4",
+                     "ps4_freeze_snapshots: how long without a frame before the first snapshot (ms)")
+    .range(100, 5000);
+REXCVAR_DEFINE_BOOL(ps4_ab_test, false, "PS4",
+                    "Slim test 18: each game start alternates variant A (odd starts: test 18's "
+                    "rewrites on) and B (even: all of them off); the count is kept in "
+                    "/data/LibertyRecomp/ps4_ab_count18.txt");
+REXCVAR_DEFINE_BOOL(ps4_global_lock_spin, false, "PS4",
+                    "The global critical region's lock spins, yields, naps (the PS5 way) instead "
+                    "of libkernel's pthread mutex");
+REXCVAR_DEFINE_BOOL(ps4_short_waits, false, "PS4",
+                    "Lock waiters (global lock, malloc) yield instead of a ~1 ms PS4 nap "
+                    "(with ps4_ab_test: variant B only)");
+REXCVAR_DEFINE_BOOL(ps4_freeze_snapshots, false, "PS4",
+                    "When no frame came for 150 ms, log every thread's stack (twice per freeze "
+                    "at most, at most every 10 s)");
 // The PS5 port's sampling profiler (rex/ps5_diag.h): from 30 s in, signal each
 // registered thread every 10 ms, and log what they were doing every 30 s.
 // Every 10 s it also logs the fault and GPU counters' growth (a write-watch or
@@ -678,22 +733,337 @@ namespace rex::system {
 void Ps4ReportGuestWaits(double seconds);
 }
 
+extern "C" void ac_orbis_note(const char* msg);
+REXCVAR_DECLARE(bool, ps4_radv_file_log);
+static void Ps4RadvBenchmarkMarker(const char* state, unsigned number, uint64_t frame, double seconds) {
+  if (!REXCVAR_GET(ps4_radv_file_log)) return;
+  char msg[192];
+  std::snprintf(msg, sizeof(msg), "benchmark %u %s frame=%llu elapsed=%.3fs",
+                number, state, static_cast<unsigned long long>(frame), seconds);
+  ac_orbis_note(msg);
+}
+
+static void Ps4DevStatus(uint64_t session, uint64_t ack, bool running, bool automatic,
+                         rex::ps4dev::Scene scene, uint64_t frame, int64_t now_ns) {
+  const char* tmp = "/data/LibertyRecomp/dev-status.part";
+  if (FILE* f = std::fopen(tmp,"w")) {
+    const int rc = std::fprintf(f, "%llu %llu %u %u %u %llu %lld slim-v3.35-dev-automation\n",
+        static_cast<unsigned long long>(session), static_cast<unsigned long long>(ack),
+        unsigned(running), unsigned(automatic), unsigned(scene),
+        static_cast<unsigned long long>(frame), static_cast<long long>(now_ns));
+    if (std::fclose(f)==0 && rc>0) std::rename(tmp,"/data/LibertyRecomp/dev-status.txt");
+  }
+}
+
 static void Ps4Profiler() {
   using namespace rex::ps5diag;
   sceKernelDebugOutText(0, "[PS4 prof] thread started\n");
-  std::this_thread::sleep_for(std::chrono::seconds(30));
-  sceKernelDebugOutText(0, "[PS4 prof] sampling\n");
+  // Place newly registered mixer threads during startup as well as gameplay.
+  // Sampling and diagnostic reports still start after the warm-up period.
+  const auto sampling_from = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  auto placement_at = std::chrono::steady_clock::now() + std::chrono::seconds(1);
   auto now = std::chrono::steady_clock::now();
-  auto report_at = now + std::chrono::seconds(30);
-  auto counters_at = now + std::chrono::seconds(10);
+  auto report_at = sampling_from + std::chrono::seconds(30);
+  auto counters_at = sampling_from + std::chrono::seconds(10);
   uint64_t last[kCount] = {};
   bool first_tick = true;
+  int64_t remote_profile_until=0;
+  bool was_sampling=false;
   // (The loop also runs the 10 s reports and the audio core layout, so it
   // keeps going with the sampler off; only the sampling stops.)
   while (true) {
-    const bool sampling = REXCVAR_GET(ps4_cpu_sampler);
+    if (now >= placement_at) {
+      rex::ps5diag::ApplyPs4AudioCoreLayout();
+      placement_at = now + std::chrono::seconds(1);
+    }
+    const bool sampling = now >= sampling_from &&
+        (REXCVAR_GET(ps4_cpu_sampler) || rex::frame_stats::NowNs()<remote_profile_until);
+    if (sampling && !was_sampling) report_at=now+std::chrono::seconds(15);
+    was_sampling=sampling;
     std::this_thread::sleep_for(std::chrono::milliseconds(sampling ? 10 : 100));
     if (sampling) ProfileTick();
+    if (sampling && REXCVAR_GET(ps4_slow_frame_report)) {
+      // [ps4 slim] Per slow frame (>= 150 ms between presents): where every
+      // thread was during it, from the profiler's samples.
+      static uint64_t seen_frames = 0, last_present_ms = 0, last_report_ms = 0;
+      static uint32_t reports = 0;
+      const uint64_t frames = rex::frame_stats::g_presents.load(std::memory_order_acquire);
+      const uint64_t now = rex::ps5diag::NowMs();
+      if (frames != seen_frames) {
+        if (seen_frames > 900 && last_present_ms && now - last_present_ms >= 150 && reports < 80 &&
+            now - last_report_ms >= 2000) {
+          ++reports;
+          last_report_ms = now;
+          rex::ps5diag::ProfileSlowFrame(last_present_ms, now, frames);
+        }
+        seen_frames = frames;
+        last_present_ms = now;
+      }
+    }
+    {
+      // [ps4 slim] Benchmark: L3 + R3 held a second starts a measurement,
+      // again stops it; then one summary line ("ps4 benchmark") for exactly
+      // that stretch, so tests can be compared on the same route.
+      static uint32_t seen_toggles = 0;
+      static bool running = false;
+      static uint32_t number = 0;
+      static uint64_t start_frames = 0, last_frames = 0, second_frames = 0;
+      static uint64_t start_display = 0, lost_history = 0;
+      static int64_t start_ns = 0, second_start_ns = 0;
+      static uint32_t over100 = 0, over300 = 0;
+      static int64_t max_gap_ns = 0;
+      static double worst_second_fps = 1e9;
+      static uint64_t start_gaps = 0, start_silent = 0;
+      static rex::ps4dev::Controller dev;
+      static rex::ps4dev::WorstFrames worst;
+      static uint64_t dev_session=0, dev_ack=0, seen_epoch=0;
+      static int64_t epoch_ns=0, next_command_ns=0, next_status_ns=0, next_route_ns=0;
+      static uint64_t last_route_tick=0;
+      static rex::ps4dev::Scene previous_scene=rex::ps4dev::Scene::Unknown;
+      static bool dev_configured=false;
+      // [ps4 slim 17] A/B per game start (the route is ridden once per start).
+      static int variant = -1;  // -1: not chosen, 0: A, 1: B
+      if (variant < 0) {
+        variant = 0;
+        if (REXCVAR_GET(ps4_ab_test)) {
+          const char* path = "/data/LibertyRecomp/ps4_ab_count18.txt";
+          unsigned count = 0;
+          if (FILE* f = std::fopen(path, "r")) {
+            if (std::fscanf(f, "%u", &count) != 1) count = 0;
+            std::fclose(f);
+          }
+          ++count;
+          if (FILE* f = std::fopen(path, "w")) {
+            std::fprintf(f, "%u\n", count);
+            std::fclose(f);
+          }
+          variant = (count % 2) == 0 ? 1 : 0;
+          REXLOG_WARN("ps4 A/B: game start {} -> variant {}", count, variant ? "B" : "A");
+        }
+        // [ps4 slim 18] Variant B turns every test 18 rewrite off (each also has its own cvar).
+        rex::frame_stats::g_ps4_t18.store(variant == 0, std::memory_order_relaxed);
+        REXLOG_WARN("ps4 test 18 rewrites: {}", variant == 0 ? "on (variant A)" : "off (variant B)");
+        const bool short_waits = REXCVAR_GET(ps4_short_waits);
+        rex::thread::g_ps4_short_waits.store(short_waits, std::memory_order_relaxed);
+        REXLOG_WARN("ps4 short waits: {}", short_waits ? "yield" : "1 ms naps");
+      }
+      {
+        const bool want = REXCVAR_GET(ps4_global_lock_spin);
+        static int applied = -1;
+        if (applied != int(want)) {
+          applied = int(want);
+          rex::thread::SetPs4GlobalLockMode(want ? 1 : 0);
+          REXLOG_WARN("ps4 global lock: {}", want ? "spin (PS5 way)" : "pthread mutex");
+        }
+      }
+      const uint32_t toggles = rex::ps5diag::g_benchmark_toggles.load(std::memory_order_acquire);
+      const uint64_t frames = rex::frame_stats::g_presents.load(std::memory_order_acquire);
+      const int64_t now_ns = rex::frame_stats::NowNs();
+      const uint64_t display_frames = rex::frame_stats::g_display_presents.load(std::memory_order_relaxed);
+      using rex::ps4dev::Scene;
+      using rex::ps4dev::Verb;
+      using rex::ps4dev::Action;
+      const auto epoch=rex::ps4dev::scene_epoch.load(std::memory_order_acquire);
+      const auto scene=static_cast<Scene>(rex::ps4dev::scene.load(std::memory_order_relaxed));
+      if (epoch!=seen_epoch) { seen_epoch=epoch; epoch_ns=now_ns; }
+      const bool fresh=epoch && now_ns-epoch_ns<2000000000ll;
+      const bool remote_enabled=REXCVAR_GET(ps4_dev_remote_control);
+      if (!dev_configured && epoch) {
+        dev_configured=true;
+        dev.enabled=REXCVAR_GET(ps4_dev_auto_benchmark);
+        dev_session=(uint64_t(std::time(nullptr))<<24) ^ uint64_t(now_ns) ^ uint64_t(getpid());
+        if (!dev_session) dev_session=1;
+        REXLOG_WARN("ps4 dev session: id={} frame={} monotonic-ns={} automatic={} remote={}",
+                    dev_session,frames,now_ns,dev.enabled,remote_enabled);
+      }
+      Verb remote=Verb::Invalid;
+      bool ack_changed=false;
+      if (dev_configured && remote_enabled && now_ns>=next_command_ns) {
+        next_command_ns=now_ns+1000000000ll;
+        if (FILE* f=std::fopen("/data/LibertyRecomp/dev-command.txt","r")) {
+          char line[128]{};
+          const bool read=std::fgets(line,sizeof(line),f)!=nullptr;
+          const bool complete=read && std::strchr(line,'\n') && std::fgetc(f)==EOF;
+          std::fclose(f);
+          rex::ps4dev::Command cmd;
+          if (complete && rex::ps4dev::ParseCommand(line,cmd) && cmd.session==dev_session && cmd.id>dev_ack) {
+            dev_ack=cmd.id; remote=cmd.verb; ack_changed=true;
+            if (remote==Verb::Profile) remote_profile_until=now_ns+int64_t(cmd.arg)*1000000000ll;
+            if (remote==Verb::Mark) REXLOG_WARN("ps4 dev marker: session={} id={} frame={} monotonic-ns={}",dev_session,dev_ack,frames,now_ns);
+            REXLOG_WARN("ps4 dev command: session={} id={} verb={} frame={}",dev_session,dev_ack,unsigned(remote),frames);
+          }
+        }
+      }
+      const bool scene_changed=scene!=previous_scene;
+      if (dev_configured && scene_changed) {
+        REXLOG_WARN("ps4 dev scene: session={} state={} frame={} monotonic-ns={} fresh={}",dev_session,unsigned(scene),frames,now_ns,fresh);
+        previous_scene=scene;
+      }
+      const bool manual=toggles!=seen_toggles;
+      const auto action=dev.Tick(now_ns,scene,fresh,running,manual,remote,
+                                 unsigned(REXCVAR_GET(ps4_dev_benchmark_seconds)));
+      // Read the producer's actual frame intervals, not our 100 ms poll.
+      // Retain one spare ring entry for a concurrent unpublished write.
+      if (running && frames > last_frames) {
+        constexpr uint64_t history = rex::frame_stats::kHistory;
+        const uint64_t first = std::max(last_frames, frames >= history ? frames - history + 1 : 0);
+        uint32_t h100 = 0, h300 = 0, max_us = 0;
+        auto candidate_worst=worst;
+        for (uint64_t i = first; i < frames; ++i) {
+          const uint32_t us = rex::frame_stats::g_history_us[i % history].load(std::memory_order_relaxed);
+          h100 += us >= 100000; h300 += us >= 300000; max_us = std::max(max_us, us);
+          candidate_worst.Add(i+1,us);
+        }
+        const auto after = rex::frame_stats::g_presents.load(std::memory_order_acquire);
+        if (after >= first && after - first < history) {
+          lost_history += first - last_frames;
+          worst=candidate_worst;
+          over100 += h100; over300 += h300;
+          max_gap_ns = std::max(max_gap_ns, int64_t(max_us) * 1000);
+        } else {
+          lost_history += frames - last_frames;
+        }
+        last_frames = frames;
+      }
+      seen_toggles=toggles;
+      if (action!=Action::None) {
+        if (action==Action::Start && !running) {
+          running = true;
+          ++number;
+          start_frames = last_frames = second_frames = frames;
+          start_ns = second_start_ns = now_ns;
+          start_display = display_frames;
+          lost_history = 0;
+          over100 = over300 = 0;
+          worst={};
+          next_route_ns=now_ns;
+          last_route_tick=0;
+          max_gap_ns = 0;
+          worst_second_fps = 1e9;
+          start_gaps = rex::ps5diag::g_audio_gaps_total.load(std::memory_order_relaxed);
+          start_silent = rex::ps5diag::g_audio_silent_frames_total.load(std::memory_order_relaxed);
+          Ps4RadvBenchmarkMarker("start", number, frames, 0.0);
+          REXLOG_WARN("ps4 dev benchmark start: session={} number={} mode={} scene={} frame={} monotonic-ns={}",
+                      dev_session,number,dev.owned?"auto":manual?"manual":"remote",unsigned(scene),frames,now_ns);
+          REXLOG_WARN("ps4 benchmark {}: started at frame {}; variant {} (global lock: {})", number,
+                      frames,
+                      REXCVAR_GET(ps4_ab_test) ? (variant == 1 ? "B" : "A") : "-",
+                      rex::thread::global_critical_region::mutex().mode.load() ? "spin" : "pthread mutex");
+        } else if (running && action==Action::Stop) {
+          running = false;
+          for (const auto& e:worst.entries) if(e.us)
+            REXLOG_WARN("ps4 dev worst: session={} number={} frame={} us={}",dev_session,number,e.frame,e.us);
+          REXLOG_WARN("ps4 dev benchmark stop: session={} number={} scene={} frame={} monotonic-ns={}",dev_session,number,unsigned(scene),frames,now_ns);
+          const double seconds = double(now_ns - start_ns) / 1e9;
+          const double fps = seconds > 0 ? double(frames - start_frames) / seconds : 0.0;
+          Ps4RadvBenchmarkMarker("stop", number, frames, seconds);
+          REXLOG_WARN("ps4 benchmark display: number={} frame={} display-frames={} display-fps={:.2f} history-lost={} method=producer-ring",
+                      number, frames, display_frames - start_display,
+                      seconds > 0 ? double(display_frames - start_display) / seconds : 0.0, lost_history);
+          const uint64_t gaps =
+              rex::ps5diag::g_audio_gaps_total.load(std::memory_order_relaxed) - start_gaps;
+          const uint64_t silent =
+              rex::ps5diag::g_audio_silent_frames_total.load(std::memory_order_relaxed) - start_silent;
+          REXLOG_WARN(
+              "ps4 benchmark {}{}: {:.0f} s, {} frames, {:.1f} FPS average, worst second {:.0f} FPS; "
+              "hitches {} over 100 ms ({:.1f} per minute), {} over 300 ms, longest {:.0f} ms; "
+              "audio {} gaps, {:.1f} s of silence",
+              number, REXCVAR_GET(ps4_ab_test) ? (variant == 1 ? " (variant B)" : " (variant A)") : "", seconds, frames - start_frames, fps,
+              worst_second_fps > 1e8 ? fps : worst_second_fps, over100,
+              seconds > 0 ? over100 * 60.0 / seconds : 0.0, over300, max_gap_ns / 1e6, gaps,
+              double(silent) * 256.0 / 48000.0);
+        }
+      }
+      if (dev_configured && remote_enabled &&
+          (ack_changed || action!=Action::None || scene_changed || now_ns>=next_status_ns)) {
+        next_status_ns=now_ns+30000000000ll;
+        Ps4DevStatus(dev_session,dev_ack,running,dev.enabled,scene,frames,now_ns);
+      }
+      if (running) {
+        if (fresh && scene==Scene::Candidate && now_ns>=next_route_ns) {
+          rex::ps4dev::RoutePoint point;
+          next_route_ns=now_ns+2000000000ll;
+          if (rex::ps4dev::ReadRoute(point) && point.tick_ms!=last_route_tick) {
+            last_route_tick=point.tick_ms;
+            REXLOG_WARN("ps4 dev route: session={} number={} frame={} monotonic-ns={} x={:.2f} y={:.2f} z={:.2f} vehicle={} wanted={} episode={}",
+                        dev_session,number,frames,now_ns,point.x,point.y,point.z,
+                        bool(point.flags&2), (point.flags>>2)&7, (point.flags>>8)&255);
+          }
+        }
+        // An interim line every 30 s, so a stop that never comes loses nothing.
+        static int64_t last_interim_ns = 0;
+        if (now_ns - std::max(start_ns, last_interim_ns) >= 30000000000ll) {
+          last_interim_ns = now_ns;
+          const double seconds = double(now_ns - start_ns) / 1e9;
+          Ps4RadvBenchmarkMarker("progress", number, frames, seconds);
+          for (const auto& e:worst.entries) if(e.us)
+            REXLOG_WARN("ps4 dev worst: session={} number={} frame={} us={}",dev_session,number,e.frame,e.us);
+          REXLOG_WARN("ps4 benchmark display: number={} frame={} display-frames={} display-fps={:.2f} history-lost={} method=producer-ring",
+                      number, frames, display_frames - start_display,
+                      seconds > 0 ? double(display_frames - start_display) / seconds : 0.0, lost_history);
+          REXLOG_WARN(
+              "ps4 benchmark {} (so far): {:.0f} s, {:.1f} FPS average, worst second {:.0f} FPS; "
+              "hitches {} over 100 ms, {} over 300 ms, longest {:.0f} ms; audio {:.1f} s of silence",
+              number, seconds, double(frames - start_frames) / seconds,
+              worst_second_fps > 1e8 ? 0.0 : worst_second_fps, over100, over300, max_gap_ns / 1e6,
+              double(rex::ps5diag::g_audio_silent_frames_total.load(std::memory_order_relaxed) -
+                     start_silent) * 256.0 / 48000.0);
+        }
+        if (now_ns - second_start_ns >= 1000000000) {
+          const double second_fps =
+              double(frames - second_frames) * 1e9 / double(now_ns - second_start_ns);
+          worst_second_fps = std::min(worst_second_fps, second_fps);
+          second_frames = frames;
+          second_start_ns = now_ns;
+        }
+      }
+    }
+    if (REXCVAR_GET(ps4_main_stack_on_freeze)) {
+      // [ps4 slim] Log 015's 1.8 s freeze: the main thread outside the game
+      // code the whole time. Its stack once no frame came for 300 ms.
+      static uint64_t sampled_frame = 0;
+      static int64_t last_sample_ns = 0;
+      static uint32_t samples = 0;
+      const uint64_t frames = rex::frame_stats::g_presents.load(std::memory_order_acquire);
+      const int64_t last_ns = rex::frame_stats::g_last_present_ns.load(std::memory_order_acquire);
+      const int64_t now_ns = rex::frame_stats::NowNs();
+      if (frames > 900 && last_ns && now_ns - last_ns >= 300000000 && frames != sampled_frame &&
+          samples < 30 && now_ns - last_sample_ns >= 5000000000ll) {
+        sampled_frame = frames;
+        last_sample_ns = now_ns;
+        ++samples;
+        REXLOG_WARN("ps4 main stuck: no new frame for {} ms after frame {}",
+                    (now_ns - last_ns) / 1000000, frames);
+        rex::ps5diag::SampleThreadStacks(
+            rex::frame_stats::g_game_main_thread.load(std::memory_order_relaxed), "main-stuck", 2,
+            150);
+      }
+    }
+    if (REXCVAR_GET(ps4_freeze_snapshots)) {
+      using namespace rex::frame_stats;
+      static uint64_t frozen_frame = 0;
+      static int snapshots_this_freeze = 0;
+      static int64_t last_snapshot_ns = 0;
+      static uint32_t freezes_logged = 0;
+      const uint64_t frames = g_presents.load(std::memory_order_acquire);
+      const int64_t last_ns = g_last_present_ns.load(std::memory_order_acquire), now_ns = NowNs();
+      const int64_t gap_ms = last_ns ? (now_ns - last_ns) / 1000000 : 0;
+      if (frames != frozen_frame) snapshots_this_freeze = 0;
+      // first at 150 ms, a second one if it still lasts at 450 ms
+      const int64_t first_ms = REXCVAR_GET(ps4_freeze_snapshot_ms);
+      const int64_t due_ms = snapshots_this_freeze == 0 ? first_ms : first_ms + 300;
+      if (frames > 900 && gap_ms >= due_ms && snapshots_this_freeze < 2 && freezes_logged < 24 &&
+          (snapshots_this_freeze == 1 || now_ns - last_snapshot_ns > 10000000000ll)) {
+        if (snapshots_this_freeze == 0) ++freezes_logged;
+        frozen_frame = frames;
+        ++snapshots_this_freeze;
+        last_snapshot_ns = now_ns;
+        REXLOG_WARN("ps4 freeze: no new frame for {} ms after frame {} (freeze {}, snapshot {}):",
+                    gap_ms, frames, freezes_logged, snapshots_this_freeze);
+        SampleAllThreads();
+        REXLOG_WARN("ps4 freeze: snapshot done after {} ms", (NowNs() - now_ns) / 1000000);
+      }
+    }
     if (first_tick) {
       first_tick = false;
       sceKernelDebugOutText(0, "[PS4 prof] first tick done\n");
@@ -718,13 +1088,17 @@ static void Ps4Profiler() {
       std::memcpy(last, value, sizeof(last));
       REXLOG_WARN("{}", line);
       rex::system::Ps4ReportGuestWaits(10.0);
-      rex::ps5diag::ApplyPs4AudioCoreLayout();
+      rex::ps4_probe::Flush();
       std::strncat(line, "\n", sizeof(line) - std::strlen(line) - 1);
       sceKernelDebugOutText(0, line);
     }
     if (now >= report_at && sampling) {
       sceKernelDebugOutText(0, "[PS4 prof] report begin\n");
       ProfileReport();
+      // [ps4 slim] Where the game's mixing thread is when it is in no game code
+      // (10-15% of it on the Slim while the sound falls behind): full stacks.
+      rex::ps5diag::SampleThreadStacks(
+          rex::frame_stats::g_audio_mix_thread.load(std::memory_order_relaxed), "audio-mix", 16, 3);
       sceKernelDebugOutText(0, "[PS4 prof] report end\n");
       report_at += std::chrono::seconds(30);
     }

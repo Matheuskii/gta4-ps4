@@ -6,8 +6,11 @@ guest_cache_device = false
 log_level = "warn"
 gta4_ps4_trace = false
 
-# First 3D frame hangs the GPU in texture prep with GPU detile; detile on the CPU.
-gta4_native_gpu_detile = false
+# GPU texture detile uses SSBO descriptors (Format::MUBUF V#) instead of BDA FLAT addressing.
+gta4_native_gpu_detile = true
+
+# Mixer helper experiment is available in the dedicated test profile.
+ps4_mixer_helpers = false
 
 # Xbox 360 / Android render target sizes (the 4096x4096 point-shadow cache ran out of GPU memory).
 gta4_shadow_map_base_size = 256
@@ -54,3 +57,7 @@ gta4_native_shadow_interval = 2
 
 # CX: the 100 Hz CPU sampler (every thread signalled) off for play; set true to profile again.
 ps4_cpu_sampler = false
+
+ps4_periodic_frame_trace = false
+
+ps4_opening_draw_trace = false

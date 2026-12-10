@@ -15,6 +15,10 @@
 #include <rex/system/lzx.h>
 
 #include "gta4_init.h"
+#if REX_PLATFORM_PS4
+#include <rex/cvar.h>
+REXCVAR_DECLARE(bool, ps4_stream_read_probe);
+#endif
 
 namespace gta4::lzx {
 namespace {
@@ -194,6 +198,9 @@ bool ValidateArguments(const DecodeArguments& args) {
 // transition of a decoder to failed, with the reason. Bounded.
 void LzxProbe(uint8_t* base, const char* tag, const DecodeArguments& args, bool force,
               bool dump = true) {
+#if REX_PLATFORM_PS4
+  if (!force && !REXCVAR_GET(ps4_stream_read_probe)) return;
+#endif
   constexpr uint32_t kWindowLo = 0xCAD00000u, kWindowHi = 0xCAE00000u;
   const bool in_window = args.output < kWindowHi && args.output + args.expected_output > kWindowLo;
   if (!in_window && !force) return;
@@ -208,12 +215,12 @@ void LzxProbe(uint8_t* base, const char* tag, const DecodeArguments& args, bool 
   // address here would fault, and a fault in this path is the very retry loop
   // being chased.
   if (dump) {
-    auto hex16 = [&](uint32_t guest, char* out) {
+    auto hex16 = [&](uint32_t guest, uint32_t length, char* out) {
       const uint8_t* p = REX_RAW_ADDR(guest);
-      for (int k = 0; k < 16; ++k) std::snprintf(out + k * 3, 4, "%02x ", p[k]);
+      for (uint32_t k = 0; k < 16 && k < length; ++k) std::snprintf(out + k * 3, 4, "%02x ", p[k]);
     };
-    hex16(args.input, in16);
-    hex16(args.output, out16);
+    hex16(args.input, args.compressed_size, in16);
+    hex16(args.output, args.expected_output, out16);
   }
   char line[512];
   std::snprintf(line, sizeof(line),

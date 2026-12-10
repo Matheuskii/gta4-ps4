@@ -796,3 +796,19 @@ CMakeUserPresets.json
 !/tools/tests/test_metal_shader_archive.py
 !/tools/vulkan/*.py
 !/glue/rexglue-sdk-main/cmake/fidelityfx_shader_compiler.py
+
+# PS4 performance acceptance audit tools
+!/perf/sustained.py
+!/perf/test_sustained.py
+
+!perf/guest_direct_calls.py
+!perf/test_guest_direct_calls.py
+
+!perf/restore_archive.py
+
+# Public PS4 diagnostic tools; local evidence stays outside Git.
+!/perf/*.py
+/perf/local-notes/
+/perf/investigacoes/**/before/
+/ps4/package/shader_cache_seed/
+/perf/storage-archives.jsonl

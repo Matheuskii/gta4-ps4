@@ -84,6 +84,7 @@ elseif(PS4)
         mapped_memory_posix.cpp
         math_gcc.cpp
         memory_ps4.cpp
+        ps4_stall_probe.cpp
         net_ps4.cpp
         orbis_link_compat.cpp
         orbis_diag.cpp

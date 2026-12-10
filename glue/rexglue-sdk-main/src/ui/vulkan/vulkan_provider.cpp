@@ -22,6 +22,10 @@
 #if REX_PLATFORM_PS4
 #include <cstdio>
 #include <orbis/libkernel.h>
+#include <ctime>
+extern "C" FILE* mesa_log_get_file(void);
+extern "C" void ac_orbis_note(const char* msg);
+
 #endif
 
 REXCVAR_DEFINE_BOOL(vulkan_validation_enabled, false, "UI/Vulkan",
@@ -51,8 +55,29 @@ REXCVAR_DEFINE_BOOL(vulkan_prefer_fill_mode_non_solid, true, "UI/Vulkan",
 #include <string>
 // The PS4 driver puts all GPU memory in one direct-memory arena, from a ladder
 // that tops out at 1 GiB; ORBIS_ARENA_MIB asks for a size instead.
-REXCVAR_DEFINE_UINT32(ps4_gpu_arena_mib, 0, "UI/Vulkan",
-                      "PS4: GPU memory arena size in MiB (0 leaves the driver's ladder, max 1024)")
+// The console config measured with 1536 MiB; 0 leaves the driver's 1024 MiB
+// ladder, which ran out during play.
+REXCVAR_DEFINE_BOOL(ps4_radv_va_linear, false, "UI/Vulkan",
+                    "Diagnostic: use corrected linear VA search instead of indexed first-fit")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ps4_radv_va_verify_index, false, "UI/Vulkan",
+                    "Diagnostic: compare every indexed VA search with its linear reference")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ps4_radv_file_log, true, "UI/Vulkan",
+                    "Write RADV/Mesa reports to a separate file before instance creation")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ps4_radv_dead_pointer_check, false, "UI/Vulkan",
+                    "Diagnostic only: scan submitted shader addresses for stale BOs")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_UINT32(ps4_radv_trace_submits, 8, "UI/Vulkan",
+                      "Diagnostic submit trace length, 0 means every submission when trace enabled")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ps4_radv_trace, false, "UI/Vulkan", "Enable verbose RADV submission tracing")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ps4_radv_count_api, false, "UI/Vulkan", "Enable optional fine-grain RADV API counters")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_UINT32(ps4_gpu_arena_mib, 1536, "UI/Vulkan",
+                      "PS4: GPU memory arena size in MiB (0 leaves the driver's 1024 MiB ladder)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 #endif
 
@@ -77,6 +102,37 @@ std::unique_ptr<VulkanProvider> VulkanProvider::Create(const bool with_gpu_emula
                                                        const bool with_dynamic_rendering) {
 #if REX_PLATFORM_PS4
   Ps4VulkanInitTrace("provider-create-begin");
+  if (REXCVAR_GET(ps4_radv_file_log)) {
+    setenv("MESA_LOG", "file", 1);
+    setenv("MESA_LOG_LEVEL", "info", 1);
+    // Mesa opens the file with "w". Give every launch its own name so a
+    // restarted title cannot erase the previous crash's driver report.
+    char path[192];
+    std::snprintf(path, sizeof(path), "/data/LibertyRecomp/logs/radv-v3.22-%llu.log",
+                  static_cast<unsigned long long>(std::time(nullptr)));
+    setenv("MESA_LOG_FILE", path, 1);
+    REXLOG_WARN("ps4 radv log-path: {}", path);
+  }
+  setenv("ORBIS_DUMP_HUNG", "1", 1);
+  if (REXCVAR_GET(ps4_radv_va_linear)) setenv("ORBIS_VA_LINEAR", "1", 1);
+  else unsetenv("ORBIS_VA_LINEAR");
+  if (REXCVAR_GET(ps4_radv_va_verify_index)) setenv("ORBIS_VA_VERIFY_INDEX", "1", 1);
+  else unsetenv("ORBIS_VA_VERIFY_INDEX");
+  REXLOG_WARN("ps4 radv allocator: indexed={} verify={} patched-lifetime=true",
+              !REXCVAR_GET(ps4_radv_va_linear), REXCVAR_GET(ps4_radv_va_verify_index));
+
+  if (REXCVAR_GET(ps4_radv_dead_pointer_check)) setenv("ORBIS_CHECK_DEAD_PTRS", "1", 1);
+  else unsetenv("ORBIS_CHECK_DEAD_PTRS");
+  if (REXCVAR_GET(ps4_radv_trace)) {
+    setenv("ORBIS_DRM_TRACE", "1", 1);
+    setenv("ORBIS_TRACE_SUBMITS", std::to_string(REXCVAR_GET(ps4_radv_trace_submits)).c_str(), 1);
+  } else setenv("ORBIS_DRM_TRACE", "0", 1);
+  if (REXCVAR_GET(ps4_radv_count_api)) setenv("ORBIS_COUNT_API", "1", 1);
+  else unsetenv("ORBIS_COUNT_API");
+  REXLOG_WARN("ps4 radv: file-log={} dead-pointer-check={} trace={} count-api={} staging=2MiB slots=16",
+              REXCVAR_GET(ps4_radv_file_log), REXCVAR_GET(ps4_radv_dead_pointer_check),
+              REXCVAR_GET(ps4_radv_trace), REXCVAR_GET(ps4_radv_count_api));
+
   if (const uint32_t arena_mib = REXCVAR_GET(ps4_gpu_arena_mib)) {
     setenv("ORBIS_ARENA_MIB", std::to_string(arena_mib).c_str(), 1);
     Ps4VulkanInitTrace("arena-mib", arena_mib);
@@ -98,6 +154,13 @@ std::unique_ptr<VulkanProvider> VulkanProvider::Create(const bool with_gpu_emula
   if (!provider->vulkan_instance_) {
     return nullptr;
   }
+#if REX_PLATFORM_PS4
+  if (REXCVAR_GET(ps4_radv_file_log)) {
+    FILE* const stream = mesa_log_get_file();
+    REXLOG_WARN("ps4 radv log-ready: {}", stream && stream != stderr && stream != stdout);
+    ac_orbis_note("Liberty Recompiled slim-v3.22-cpu: instance initialized");
+  }
+#endif
 
   std::vector<VkPhysicalDevice> physical_devices;
 #if REX_PLATFORM_PS4
@@ -124,6 +187,27 @@ std::unique_ptr<VulkanProvider> VulkanProvider::Create(const bool with_gpu_emula
     ifn.vkGetPhysicalDeviceProperties(physical_devices[physical_device_index],
                                       &physical_device_properties);
     REXLOG_WARN("* {}: {}", physical_device_index, physical_device_properties.deviceName);
+#if REX_PLATFORM_PS4
+    VkPhysicalDeviceFeatures features{};
+    VkPhysicalDeviceMemoryProperties memory{};
+    const auto physical = physical_devices[physical_device_index];
+    ifn.vkGetPhysicalDeviceFeatures(physical, &features);
+    ifn.vkGetPhysicalDeviceMemoryProperties(physical, &memory);
+    const auto& limits = physical_device_properties.limits;
+    REXLOG_WARN("ps4 radv caps: api={} driver={} max-allocations={} max-indirect={} "
+                "multi-draw={} first-instance={} granularity={} ubo-alignment={}",
+                physical_device_properties.apiVersion, physical_device_properties.driverVersion,
+                limits.maxMemoryAllocationCount, limits.maxDrawIndirectCount,
+                bool(features.multiDrawIndirect), bool(features.drawIndirectFirstInstance),
+                limits.bufferImageGranularity, limits.minUniformBufferOffsetAlignment);
+    for (uint32_t heap = 0; heap < memory.memoryHeapCount; ++heap)
+      REXLOG_WARN("ps4 radv heap: index={} bytes={} flags={}", heap,
+                  memory.memoryHeaps[heap].size, uint32_t(memory.memoryHeaps[heap].flags));
+    for (uint32_t type = 0; type < memory.memoryTypeCount; ++type)
+      REXLOG_WARN("ps4 radv type: index={} heap={} flags={}", type,
+                  memory.memoryTypes[type].heapIndex, uint32_t(memory.memoryTypes[type].propertyFlags));
+#endif
+
   }
 
   if (REXCVAR_GET(vulkan_device) >= 0 &&

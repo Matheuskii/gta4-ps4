@@ -1,0 +1,85 @@
+--- a/src/amd/common/ac_orbis_drm.c
++++ b/src/amd/common/ac_orbis_drm.c
+@@ -8312,10 +8312,18 @@
+     const uint64_t hi_window_end = ((orbis_va_base >> 32) + 1) << 32;
+    const uint64_t limit = (flags & AMDGPU_VA_RANGE_32_BIT) ? MIN2(hi_window_end, orbis_va_end) : orbis_va_end;
+ 
++   /* The guard must participate in the search, not be appended after
++    * choosing a hole. Otherwise an exactly fitting hole can overlap the
++    * next reservation by a page. Guard pages are kept enabled by default. */
++   const uint64_t gap = getenv("ORBIS_NO_VA_GAP") != NULL ? 0 : orbis_page_size();
++   if ((align & (align - 1)) || limit <= orbis_va_base ||
++       size > UINT64_MAX - gap || size + gap > limit - orbis_va_base)
++      return -ENOMEM;
++   const uint64_t reserved = size + gap;
+    struct amdgpu_va *va = calloc(1, sizeof(*va));
+    if (!va)
+       return -ENOMEM;
+-   va->size = size;
++   va->size = reserved;
+ 
+    simple_mtx_lock(&orbis_va_lock);
+ 
+@@ -8366,8 +8374,8 @@
+    if (va_base_required) {
+       /* A replay address (VK_KHR_buffer_device_address's capture/replay). It is satisfied EXACTLY or not at
+        * all - moving it would make a captured trace address different memory than it captured. */
+-      if (va_base_required < orbis_va_base || va_base_required + size > limit ||
+-          (va_base_required & (align - 1))) {
++      if (va_base_required < orbis_va_base || va_base_required > limit ||
++          reserved > limit - va_base_required || (va_base_required & (align - 1))) {
+          simple_mtx_unlock(&orbis_va_lock);
+          free(va);
+          return -EINVAL;
+@@ -8379,7 +8387,8 @@
+       while (*link && (*link)->base + (*link)->size <= candidate)
+          link = &(*link)->next;
+ 
+-      const bool clash = *link && candidate + size > (*link)->base;
++      const bool clash = *link && (candidate > (*link)->base ||
++                                  reserved > (*link)->base - candidate);
+       if (!clash)
+          break;
+ 
+@@ -8393,7 +8402,7 @@
+       link = &(*link)->next;
+    }
+ 
+-   if (candidate + size > limit) {
++   if (candidate < orbis_va_base || candidate > limit || reserved > limit - candidate) {
+       simple_mtx_unlock(&orbis_va_lock);
+       free(va);
+       mesa_loge("orbis-drm: out of %s VA for %" PRIu64 " bytes%s",
+@@ -8406,7 +8415,7 @@
+ 
+    /* Raise the mark before the range is committed, so a failure above cannot leave it half-advanced. */
+    if (no_reuse)
+-      va_high_water = candidate + size;
++      va_high_water = candidate + reserved;
+ 
+    /* ⚠ A PAGE OF SLACK AFTER EVERY RANGE, BECAUSE RADV'S PAD PAGE CANNOT ALIAS HERE.
+     *
+@@ -8436,19 +8445,10 @@
+     *
+     * THE GAP IS RESERVED, NOT MERELY SKIPPED: it is part of this range's recorded size, so the first-fit walk below
+     * cannot hand it to anybody, and freeing this range returns the gap with it. */
+-   {
+-      const char *const off = getenv("ORBIS_NO_VA_GAP");
+-      const uint64_t    gap = off != NULL ? 0 : orbis_page_size();
+-      if (gap != 0 && candidate + size + gap <= limit) {
+-         va->size = size + gap;
+-         static unsigned said;
+-         if (orbis_budget(&said, 1)) {
+-            mesa_logi("orbis-drm: reserving one %" PRIu64 " KiB page of slack after every VA range - RADV's pad "
+-                      "page cannot alias in a flat arena, so without it an overrun writes into the next "
+-                      "allocation (ORBIS_NO_VA_GAP=1 disables it)",
+-                      gap / 1024);
+-         }
+-      }
++   if (gap) {
++      static unsigned said;
++      if (orbis_budget(&said, 1))
++         mesa_logi("orbis-drm: guard included in first-fit reservation (%" PRIu64 " KiB)", gap / 1024);
+    }
+ 
+    va->base = candidate;

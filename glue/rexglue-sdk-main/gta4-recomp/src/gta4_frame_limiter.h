@@ -8,9 +8,19 @@ namespace gta4::frame_limiter {
 inline constexpr int64_t kNanosecondsPerSecond = 1'000'000'000;
 
 constexpr bool IsSupportedLimit(uint32_t frames_per_second) noexcept {
+#if REX_PLATFORM_PS4
+  if (frames_per_second == 20) return true;
+#endif
   return frames_per_second == 0 || frames_per_second == 30 || frames_per_second == 40 ||
          frames_per_second == 60 ||
          frames_per_second == 120;
+}
+
+// PS4 stability mode: after a missed deadline, never shorten the next
+// present interval to catch up. Keep the normal 30/60 Hz policy separate.
+constexpr int64_t StableNextDeadline(int64_t now_ns, int64_t period_ns) noexcept {
+  return now_ns > std::numeric_limits<int64_t>::max() - period_ns
+      ? std::numeric_limits<int64_t>::max() : now_ns + period_ns;
 }
 
 struct State {

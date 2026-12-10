@@ -24,7 +24,7 @@
 #include <cstdio>
 #include <orbis/libkernel.h>
 #endif
-#if REX_PLATFORM_PS5
+#if REX_PLATFORM_PS5 || REX_PLATFORM_PS4
 #include <rex/frame_stats.h>
 #endif
 #include <rex/ui/presenter.h>
@@ -35,6 +35,11 @@
 #include <ffx_api/ffx_upscale.h>
 #endif
 
+#if REX_PLATFORM_PS4
+REXCVAR_DEFINE_UINT32(ps4_host_present_cap, 0, "UI/Presenter",
+    "Optional host-only paint cap for repeated display frames; 0 retains uncapped decoupled presentation")
+    .range(0, 60);
+#endif
 REXCVAR_DEFINE_BOOL(host_present_from_non_ui_thread, true, "UI/Presenter",
                     "Allow presentation from non-UI thread");
 
@@ -94,6 +99,10 @@ REXCVAR_DEFINE_BOOL(present_allow_overscan_cutoff, false, "UI/Presenter",
                     "Allow overscan cutoff based on safe area settings")
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
+#if REX_PLATFORM_PS4
+REXCVAR_DECLARE(bool, ps4_periodic_frame_trace);
+#endif
+
 namespace {
 using GuestOutputPaintConfig = rex::ui::Presenter::GuestOutputPaintConfig;
 
@@ -103,6 +112,10 @@ void Ps4GfxTrace(unsigned site, const char* stage, uint64_t a = 0, uint64_t b = 
   static std::atomic<uint32_t> counts[8]{};
   const uint32_t count = counts[site].fetch_add(1, std::memory_order_relaxed) + 1;
   if (count > 8 && count % 120 != 0) return;
+  // Keep startup and the other presenter diagnostics. Recurring guest refresh
+  // logs are opt-in because the kernel debug output can block the recorder.
+  if (count > 8 && (site == 6 || site == 7) &&
+      !REXCVAR_GET(ps4_periodic_frame_trace)) return;
   char line[256];
   std::snprintf(line, sizeof(line), "[PS4 gfx] %s n=%u a=%llx b=%llx c=%llx\n", stage,
                 count, static_cast<unsigned long long>(a),
@@ -1861,7 +1874,12 @@ Presenter::PaintResult Presenter::PaintAndPresent(bool execute_ui_drawers) {
               static_cast<uint32_t>(surface_paint_connection_state_));
 #endif
   SurfacePaintConnectionState connection_state_before = surface_paint_connection_state_;
-  const uint32_t fps = host_frame_rate_limit_.load(std::memory_order_relaxed);
+  uint32_t fps = host_frame_rate_limit_.load(std::memory_order_relaxed);
+#if REX_PLATFORM_PS4
+  const uint32_t host_cap = REXCVAR_GET(ps4_host_present_cap);
+  if (host_cap && !rex::frame_stats::g_frame_generation_active.load(std::memory_order_relaxed))
+    fps = fps ? std::min(fps, host_cap) : host_cap;
+#endif
   frame_pacer_.Configure(fps, FramePacerNowNs());
   PollPresentationTiming();
   const auto display_target = DisplayLinkTargetNs();
@@ -1884,7 +1902,7 @@ Presenter::PaintResult Presenter::PaintAndPresent(bool execute_ui_drawers) {
   if (result == PaintResult::kPresented || result == PaintResult::kPresentedSuboptimal) {
     const uint64_t queue_end_ns = FramePacerNowNs();
     frame_pacer_.Queued(queue_end_ns);
-#if REX_PLATFORM_PS5
+#if REX_PLATFORM_PS5 || REX_PLATFORM_PS4
     rex::frame_stats::g_display_presents.fetch_add(1, std::memory_order_relaxed);
 #endif
     ++host_rate_trace_count_;

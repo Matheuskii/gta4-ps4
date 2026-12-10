@@ -274,7 +274,8 @@ class XmaContext {
   // Packet data buffer (two packets worth for split frame handling)
   std::array<uint8_t, kBytesPerPacketData * 2> input_buffer_;
   // First byte contains bit offset information
-  std::array<uint8_t, 1 + 4096> xma_frame_;
+  static constexpr size_t kPacketPadding = 64;
+  std::array<uint8_t, 1 + 4096 + kPacketPadding> xma_frame_;
   // Conversion buffer for up to 2-channel frame
   std::array<uint8_t, kBytesPerFrameChannel * 2> raw_frame_;
 

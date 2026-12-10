@@ -40,15 +40,20 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <sched.h>
 
 #include <rex/math.h>
 #include <rex/memory/utils.h>
 #include <rex/diagnostics/policy.h>
 #include <rex/platform.h>
+#include <rex/cvar.h>
+#include <rex/thread/mutex.h>
 #include <rex/string.h>
 
 #if REX_PLATFORM_PS4
 #  include <orbis/libkernel.h>
+#  include <rex/ps4_stall_probe.h>
+#  include <rex/logging.h>
 // Orbis kernel memory flags are supplied below for SDK bundles without these defines.
 #endif
 
@@ -305,7 +310,10 @@ static void* AllocFixedTracked(void* base_address, size_t length,
                                   kOrbisDirectAlign);
   const int32_t prot =
       allocation_type == AllocationType::kReserve ? 0 : ToOrbisCpuProt(access);
+  const ps4_probe::Scope commit_probe(ps4_probe::Kind::kDmemCommit, start, length);
+  const auto wait_probe = ps4_probe::Begin(false);
   std::lock_guard<std::mutex> lock(g_dmem_mutex);
+  ps4_probe::End(ps4_probe::Kind::kDmemWait, wait_probe, start, length);
   size_t live_pages = 0;
   uintptr_t page = start;
   while (page < end) {
@@ -967,7 +975,10 @@ std::atomic<uintptr_t> g_large_lo{UINTPTR_MAX};
 std::atomic<uintptr_t> g_large_hi{0};
 std::atomic<size_t> g_large_live_bytes{0};
 std::atomic<size_t> g_large_cache_bytes{0};
+std::atomic<size_t> g_large_cache_target{kLargeCacheLimit};
 std::atomic<uint64_t> g_large_failures{0};
+std::atomic<uint64_t> g_large_cache_exact_hits{0}, g_large_cache_near_hits{0};
+std::atomic<uint64_t> g_large_cache_misses{0}, g_large_realloc_in_place{0};
 // Live blocks mapped from flexible memory (part of g_large_live_bytes).
 std::atomic<size_t> g_large_flexible_bytes{0};
 constexpr size_t kFlexibleReserve = 64ull * 1024 * 1024;
@@ -1033,20 +1044,38 @@ void* LargeAllocateImpl(size_t size, bool rescue) {
   auto& state = LargeState();
   t_in_large_alloc = true;
   void* result = nullptr;
+  size_t mapped_bytes = bytes;
   {
     std::lock_guard<std::mutex> lock(state.mutex);
+    // Exact fit first; otherwise reuse the smallest mapping with <= 25% slack.
+    // Retain its full physical size for realloc/free, accounting and unmap.
+    // Do not borrow oversized flexible mappings from the thread-stack reserve.
+    size_t best = state.cache_count;
     for (size_t i = 0; i < state.cache_count; ++i) {
-      const CacheEntry entry = state.cache[i];
-      if (entry.bytes != bytes || !state.live.Insert(entry.address, {entry.offset, bytes})) continue;
-      MarkLargeBlock(entry.address, true);
-      state.cache[i] = state.cache[--state.cache_count];
-      state.cache_bytes -= bytes;
-      g_large_cache_bytes.store(state.cache_bytes, std::memory_order_relaxed);
-      result = reinterpret_cast<void*>(entry.address);
-      break;
+      const auto& entry = state.cache[i];
+      // Flexible memory is a rescue reserve, not a persistent heap cache.
+      if (entry.offset < 0) continue;
+      if (entry.bytes == bytes) { best = i; break; }
+      if (entry.bytes < bytes || entry.bytes - bytes > bytes / 4) continue;
+      if (best == state.cache_count || entry.bytes < state.cache[best].bytes) best = i;
+    }
+    if (best != state.cache_count) {
+      const CacheEntry entry = state.cache[best];
+      if (state.live.Insert(entry.address, {entry.offset, entry.bytes})) {
+        MarkLargeBlock(entry.address, true);
+        state.cache[best] = state.cache[--state.cache_count];
+        state.cache_bytes -= entry.bytes;
+        g_large_cache_bytes.store(state.cache_bytes, std::memory_order_relaxed);
+        mapped_bytes = entry.bytes;
+        result = reinterpret_cast<void*>(entry.address);
+        (entry.bytes == bytes ? g_large_cache_exact_hits : g_large_cache_near_hits)
+            .fetch_add(1, std::memory_order_relaxed);
+      }
     }
   }
+  if (!result) g_large_cache_misses.fetch_add(1, std::memory_order_relaxed);
   if (!result) {
+    const rex::ps4_probe::Scope map_probe(rex::ps4_probe::Kind::kLargeMap, bytes, rescue);
     // A rescue (malloc refused it) takes flexible memory first (LXXXI: musl's
     // malloc refused 22 KB with 114 MB of the flexible pool free, while the
     // largest free direct block was 5 MB and the GPU's GARLIC textures need
@@ -1115,7 +1144,7 @@ void* LargeAllocateImpl(size_t size, bool rescue) {
     }
   }
   t_in_large_alloc = false;
-  if (result) g_large_live_bytes.fetch_add(bytes, std::memory_order_relaxed);
+  if (result) g_large_live_bytes.fetch_add(mapped_bytes, std::memory_order_relaxed);
   return result;
 }
 
@@ -1165,7 +1194,9 @@ bool LargeFree(void* pointer) {
       return false;
     }
     MarkLargeBlock(address, false);
-    if (state.cache_bytes + block.bytes <= kLargeCacheLimit && state.cache_count < kCacheEntries) {
+    const size_t target = g_large_cache_target.load(std::memory_order_relaxed);
+    if (block.offset >= 0 && state.cache_bytes <= target && block.bytes <= target - state.cache_bytes &&
+        state.cache_count < kCacheEntries) {
       state.cache[state.cache_count++] = {block.bytes, address, block.offset};
       state.cache_bytes += block.bytes;
       g_large_cache_bytes.store(state.cache_bytes, std::memory_order_relaxed);
@@ -1199,11 +1230,29 @@ namespace {
 void ReleaseLargeCache() {
   auto& state = LargeState();
   t_in_large_alloc = true;
+  // Detach a bounded batch under the mutex; kernel calls must not block
+  // unrelated heap allocation/free. A detached mapping cannot be reused.
+  size_t remaining;
   {
-    // (unmapping under the mutex: these calls do not allocate)
     std::lock_guard<std::mutex> lock(state.mutex);
-    for (size_t i = 0; i < state.cache_count; ++i) {
-      const CacheEntry& entry = state.cache[i];
+    remaining = state.cache_count;
+  }
+  while (remaining) {
+    CacheEntry batch[16];
+    size_t count = 0;
+    {
+      std::lock_guard<std::mutex> lock(state.mutex);
+      while (count < 16 && count < remaining && state.cache_count) {
+        batch[count] = state.cache[--state.cache_count];
+        state.cache_bytes -= batch[count].bytes;
+        ++count;
+      }
+      g_large_cache_bytes.store(state.cache_bytes, std::memory_order_relaxed);
+    }
+    if (!count) break;
+    remaining -= count;
+    for (size_t i = 0; i < count; ++i) {
+      const auto& entry = batch[i];
       sceKernelMunmap(reinterpret_cast<void*>(entry.address), entry.bytes);
       if (entry.offset >= 0) {
         sceKernelReleaseDirectMemory(entry.offset, entry.bytes);
@@ -1211,9 +1260,6 @@ void ReleaseLargeCache() {
         g_large_flexible_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
       }
     }
-    state.cache_count = 0;
-    state.cache_bytes = 0;
-    g_large_cache_bytes.store(0, std::memory_order_relaxed);
   }
   t_in_large_alloc = false;
 }
@@ -1257,6 +1303,34 @@ void* RescueAllocate(size_t size, size_t alignment) {
 }  // namespace
 
 namespace rex {
+void Ps4SetLargeCachePressure(bool pressure) {
+  // Keep a larger bounded idle cache to avoid repeated kernel allocations
+  // under sustained pressure; emergency allocation recovery is unchanged.
+  const size_t target = pressure ? 64ull * 1024 * 1024 : kLargeCacheLimit;
+  g_large_cache_target.store(target, std::memory_order_relaxed);
+  if (!pressure || t_in_large_alloc || g_large_cache_bytes.load(std::memory_order_relaxed) <= target)
+    return;
+  auto& state = LargeState();
+  t_in_large_alloc = true;
+  CacheEntry batch[4];
+  size_t count = 0, bytes = 0;
+  {
+    std::lock_guard<std::mutex> lock(state.mutex);
+    while (count < 4 && state.cache_count && state.cache_bytes > target &&
+           bytes < (8ull << 20)) {
+      batch[count] = state.cache[--state.cache_count];
+      state.cache_bytes -= batch[count].bytes;
+      bytes += batch[count++].bytes;
+    }
+    g_large_cache_bytes.store(state.cache_bytes, std::memory_order_relaxed);
+  }
+  // Release only detached idle mappings; no kernel operation under mutex.
+  for (size_t i = 0; i < count; ++i) {
+    sceKernelMunmap(reinterpret_cast<void*>(batch[i].address), batch[i].bytes);
+    sceKernelReleaseDirectMemory(batch[i].offset, batch[i].bytes);
+  }
+  t_in_large_alloc = false;
+}
 void Ps4LargeAllocStatus(size_t* live_bytes, size_t* cache_bytes, uint64_t* failures,
                          size_t* flexible_free) {
   *live_bytes = g_large_live_bytes.load(std::memory_order_relaxed);
@@ -1267,6 +1341,12 @@ void Ps4LargeAllocStatus(size_t* live_bytes, size_t* cache_bytes, uint64_t* fail
   size_t free_bytes = 0;
   if (flexible(&free_bytes) != 0) free_bytes = 0;
   *flexible_free = free_bytes;
+  // This runs on the periodic memory reporter, never inside the allocation lock.
+  REXLOG_WARN("ps4 large cache: exact={} near={} misses={} realloc-in-place={}",
+              g_large_cache_exact_hits.load(std::memory_order_relaxed),
+              g_large_cache_near_hits.load(std::memory_order_relaxed),
+              g_large_cache_misses.load(std::memory_order_relaxed),
+              g_large_realloc_in_place.load(std::memory_order_relaxed));
 }
 }  // namespace rex
 
@@ -1362,6 +1442,35 @@ void* __wrap__ZnamSt11align_val_tRKSt9nothrow_t(size_t size, std::align_val_t al
 }
 }  // extern "C"
 
+// [ps4 slim test 15] musl's malloc locks wait through __wait, which in this
+// libc is an empty function: a waiting thread spins on the lock without ever
+// giving up its core. With more threads than cores, the one holding the lock
+// can be the one that doesn't get to run, and every thread that allocates
+// stands still with it (log 018/015: 0.5-0.65 s freezes with the renderer,
+// the game's render thread and the audio mixer all inside malloc/free). This
+// waits like a normal lock: spin briefly, then yield, then sleep.
+// ps4_malloc_lock_spin_only = true restores the plain spin.
+REXCVAR_DEFINE_BOOL(ps4_malloc_lock_spin_only, false, "PS4",
+                    "musl malloc locks: spin without yielding (the old behaviour)");
+extern "C" {
+void __wrap___wait(volatile int* address, volatile int* /*waiters*/, int value, int /*priv*/) {
+  if (REXCVAR_GET(ps4_malloc_lock_spin_only)) return;
+  for (int i = 0; i < 2000; ++i) {
+    if (__atomic_load_n(address, __ATOMIC_RELAXED) != value) return;
+    __builtin_ia32_pause();
+  }
+  for (int i = 0; i < 16; ++i) {
+    if (__atomic_load_n(address, __ATOMIC_RELAXED) != value) return;
+    sched_yield();
+  }
+  if (rex::thread::g_ps4_short_waits.load(std::memory_order_relaxed)) {
+    if (__atomic_load_n(address, __ATOMIC_RELAXED) == value) sched_yield();
+    return;
+  }
+  if (__atomic_load_n(address, __ATOMIC_RELAXED) == value) sceKernelUsleep(100);
+}
+}  // extern "C"
+
 // The C allocator too (LXXXI: the driver's own malloc got NULL and the game
 // aborted, 23 operator-new refusals after the first). musl's heap is carved
 // from direct memory in 128 MiB pieces; once no free direct block is that
@@ -1402,6 +1511,13 @@ void* __wrap_realloc(void* pointer, size_t size) {
     if (!size) {
       LargeFree(pointer);
       return nullptr;
+    }
+    // A modest shrink or growth within the already mapped capacity needs no
+    // copy, mapping, or allocator locks beyond the size lookup. Larger shrinks
+    // still release the old mapping rather than pinning excess direct memory.
+    if (size <= old_bytes && old_bytes - size <= old_bytes / 5) {
+      g_large_realloc_in_place.fetch_add(1, std::memory_order_relaxed);
+      return pointer;
     }
     void* moved = __wrap_malloc(size);
     if (!moved) return nullptr;
@@ -1458,4 +1574,62 @@ void __wrap__ZdaPvmSt11align_val_t(void* pointer) noexcept { DeleteAny(pointer);
 void __wrap__ZdlPvSt11align_val_tRKSt9nothrow_t(void* pointer) noexcept { DeleteAny(pointer); }
 void __wrap__ZdaPvSt11align_val_tRKSt9nothrow_t(void* pointer) noexcept { DeleteAny(pointer); }
 }  // extern "C"
+#endif
+
+#if REX_PLATFORM_PS4
+#include <algorithm>
+#include <chrono>
+#include <numeric>
+#include <random>
+#include <rex/logging.h>
+
+void Ps4BenchmarkGuestMapping() {
+  constexpr size_t bytes = 512ull << 20, stride = 16ull << 10;
+  std::vector<uint32_t> order(bytes / stride);
+  std::iota(order.begin(), order.end(), 0u);
+  std::mt19937 rng(0x370);
+  std::shuffle(order.begin(), order.end(), rng);
+  const auto slot = [](uint32_t page) {
+    return size_t(page) * stride + ((page * 17u) & 63u) * 64u;
+  };
+  // Repeat in reverse order. Equal page order, cache-line offsets and trip count.
+  for (size_t align : {stride, size_t(2) << 20, size_t(2) << 20, stride}) {
+    off_t offset = 0;
+    int result = sceKernelAllocateDirectMemory(0, SCE_KERNEL_MAIN_DMEM_SIZE, bytes, align,
+                                              SCE_KERNEL_WB_ONION, &offset);
+    if (result != 0) {
+      REXLOG_WARN("PS4 mapping bench: allocation alignment={} error={}", align, result);
+      continue;
+    }
+    void* mapped = nullptr;
+    result = sceKernelMapNamedDirectMemory(&mapped, bytes, 3, 0, offset, align, "LR_AlignTest");
+    if (result == 0) {
+      auto* base = static_cast<uint8_t*>(mapped);
+      for (size_t i = 0; i < order.size(); ++i)
+        *reinterpret_cast<uint32_t*>(base + slot(order[i])) = order[(i+1) % order.size()];
+      uint32_t page = order.front();
+      const auto chase = [&] {
+        for (size_t i = 0; i < order.size(); ++i)
+          page = *reinterpret_cast<const volatile uint32_t*>(base + slot(page));
+      };
+      chase();
+      auto start = std::chrono::steady_clock::now();
+      for (unsigned round = 0; round < 8; ++round) chase();
+      auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now() - start).count();
+      REXLOG_WARN("PS4 mapping bench: align={} bytes={} ns/access={} closed-cycle={}",
+                  align, bytes, double(ns) / (order.size()*8), page == order.front());
+      if (sceKernelMunmap(mapped, bytes) != 0) {
+        REXLOG_WARN("PS4 mapping bench: unmap failed, ending benchmark");
+        return;
+      }
+    } else {
+      REXLOG_WARN("PS4 mapping bench: map alignment={} error={}", align, result);
+    }
+    if (sceKernelReleaseDirectMemory(offset, bytes) != 0) {
+      REXLOG_WARN("PS4 mapping bench: release failed, ending benchmark");
+      return;
+    }
+  }
+}
 #endif

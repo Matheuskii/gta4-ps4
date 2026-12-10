@@ -1,0 +1,25 @@
+--- a/src/amd/common/ac_orbis_drm.c
++++ b/src/amd/common/ac_orbis_drm.c
+@@ -8656,6 +8656,9 @@
+    }
+ 
+    ++orbis_va_alloc_calls;
++   bool retried_drain = false;
++retry_va_search:
++   ;
+    uint64_t candidate = 0;
+    struct amdgpu_va *prev = NULL;
+    bool found = false;
+@@ -8689,6 +8692,12 @@
+       const uint64_t used = orbis_va_used_bytes, largest = orbis_va_largest();
+       const uint64_t ranges = orbis_va_ranges, retired = orbis_va_retired_count;
+       simple_mtx_unlock(&orbis_va_lock);
++      if (!va_base_required && !retried_drain && retired) {
++         retried_drain = true;
++         orbis_retire_ranges();
++         simple_mtx_lock(&orbis_va_lock);
++         goto retry_va_search;
++      }
+       free(va);
+       if (va_base_required) return -EINVAL;
+       mesa_loge("orbis-drm: out of %s VA for %" PRIu64 " bytes; reserved=%" PRIu64

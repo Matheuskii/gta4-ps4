@@ -1,5 +1,8 @@
 // [ps5 port] see rex/ps5_diag.h
 #include <rex/ps5_diag.h>
+#if REX_PLATFORM_PS4
+#include <rex/audio/ps4_audio_core_policy.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -89,12 +92,18 @@ struct ThreadEntry {
   // the one it is charged to (who called the wrapper: std::mutex::lock's
   // caller, not std::mutex::lock).
   uint32_t profile_parent[kProfileSamples] = {};
+  // When each sample was asked for (ProfileTick's NowMs, low 32 bits).
+  uint32_t profile_ms[kProfileSamples] = {};
   std::atomic<uint32_t> profile_count{0};
   uint32_t profile_reported = 0;
   // The CPUs KeepOtherThreadsOn last gave it (0: none yet).
   uint64_t applied_mask = 0;
+  int last_affinity_error = 0;
+  uint64_t last_failed_mask = 0;
+  // PS4: the priority ApplyPs4AudioCoreLayout last gave it (0: none).
+  int applied_priority = 0;
   // PS4: one of the audio threads (MarkAudioThread), kept on the audio core.
-  bool audio = false;
+  std::atomic<bool> audio{false};
 };
 constexpr int kThreads = 160;  // (the game runs about 40)
 ThreadEntry threads[kThreads];
@@ -133,6 +142,7 @@ void NotePassThrough(const void* function, uint32_t bytes) {
   const uint32_t word = uint32_t(reinterpret_cast<uintptr_t>(function) - Anchor() + 0x10000000);
   pass_through[pass_through_count++] = {word, word + bytes};
 }
+std::atomic<uint32_t> g_profile_tick_ms{0};
 bool IsPassThrough(uint32_t word) {
   for (int i = 0; i < pass_through_count; ++i)
     if (word >= pass_through[i].begin && word < pass_through[i].end) return true;
@@ -214,6 +224,7 @@ void SampleHandler(int, siginfo_t*, void* uc) {
       }
     }
     const uint32_t n = e->profile_count.load(std::memory_order_relaxed);
+    e->profile_ms[n % ThreadEntry::kProfileSamples] = g_profile_tick_ms.load(std::memory_order_relaxed);
     e->profile_parent[n % ThreadEntry::kProfileSamples] = parent;
     e->profile[n % ThreadEntry::kProfileSamples] = rel;
     e->profile_count.store(n + 1, std::memory_order_release);
@@ -322,7 +333,23 @@ void UnhandledHostFault(uintptr_t rip, uintptr_t address, uintptr_t rsp) {
   line.Hex(rip);
   line.Add(", anchor-relative ");
   line.Hex(rip - anchor + 0x10000000);
-  line.Add(") | stack:");
+  line.Add(")");
+#if REX_PLATFORM_PS4
+  // Persist minimal identity before any stack dereference: a bad stack
+  // pointer or allocator fault must not lose the first record.
+  line.Add(" frame=");
+  line.Dec(rex::frame_stats::g_presents.load(std::memory_order_relaxed));
+  line.Add(" rsp=");
+  line.Hex(rsp);
+  line.Add(" build=slim-v3.22-cpu\n");
+  const int raw_fd = open("/data/LibertyRecomp/logs/crash-v3.22.log",
+                          O_WRONLY | O_APPEND | O_CREAT, 0666);
+  if (raw_fd >= 0) {
+    (void)write(raw_fd, line.text, line.size);
+    close(raw_fd);
+  }
+#endif
+  line.Add(" | stack:");
   if (ThreadEntry* e = my_entry) {
     uintptr_t end = rsp + 64 * 1024;
     if (e->stack_top && e->stack_top < end) end = e->stack_top;
@@ -363,11 +390,56 @@ void InstallSampleHandler() {
 
 void ProfileTick() {
   InstallSampleHandler();
+  g_profile_tick_ms.store(uint32_t(NowMs()), std::memory_order_relaxed);
   const int count = std::min(next_thread.load(), kThreads);
   for (int i = 0; i < count; ++i) {
     ThreadEntry& e = threads[i];
     if (!e.used.load(std::memory_order_acquire) || e.want_stack.load()) continue;
     pthread_kill(e.pthread, SIGPROF);
+  }
+}
+
+// [ps4 slim] Where every thread was during one slow frame: the samples taken
+// between two presents, per thread, the most frequent places (game code by
+// 64-byte block; a library sample as the game code that called it, marked
+// with the top bit), each with its most frequent caller.
+void ProfileSlowFrame(uint64_t from_ms, uint64_t to_ms, uint64_t frame) {
+  const uint32_t from = uint32_t(from_ms), to = uint32_t(to_ms);
+  PS5DIAG_LOG("ps4 slow frame {}: {} ms ({}..{}), samples per thread:", frame, to - from, from, to);
+  const int count = std::min(next_thread.load(), kThreads);
+  for (int i = 0; i < count; ++i) {
+    ThreadEntry& e = threads[i];
+    if (!e.used.load(std::memory_order_acquire)) continue;
+    const uint32_t end = e.profile_count.load(std::memory_order_acquire);
+    const uint32_t span = std::min<uint32_t>(end, 400);
+    std::unordered_map<uint32_t, uint32_t> hits;
+    std::unordered_map<uint64_t, uint32_t> pairs;
+    uint32_t total = 0, inside = 0;
+    for (uint32_t k = end - span; k != end; ++k) {
+      const uint32_t at = e.profile_ms[k % ThreadEntry::kProfileSamples];
+      if (int32_t(at - from) < 0 || int32_t(to - at) < 0) continue;
+      const uint32_t pc = e.profile[k % ThreadEntry::kProfileSamples];
+      ++total;
+      if (!pc) continue;
+      const uint32_t block = pc & 0x80000000u ? pc & 0xFFFFFFC0u : pc & ~63u;
+      if (!(pc & 0x80000000u)) ++inside;
+      ++hits[block];
+      const uint32_t parent = e.profile_parent[k % ThreadEntry::kProfileSamples];
+      if (parent) ++pairs[uint64_t(block) << 32 | (parent & ~63u)];
+    }
+    // threads that ran game code in the frame, or were sampled at least 3 times
+    if (total < 3 || inside == 0) continue;
+    std::vector<std::pair<uint32_t, uint32_t>> top(hits.begin(), hits.end());
+    std::sort(top.begin(), top.end(), [](auto& a, auto& b) { return a.second > b.second; });
+    std::string line;
+    for (size_t t = 0; t < top.size() && t < 6; ++t) {
+      uint32_t best_parent = 0, best = 0;
+      for (const auto& [key, n] : pairs)
+        if (uint32_t(key >> 32) == top[t].first && n > best) best = n, best_parent = uint32_t(key);
+      line += fmt::format(" {:X}<{:X}:{}", top[t].first, best_parent, top[t].second);
+    }
+    PS5DIAG_LOG("ps4 slow frame {}: tid {} {}: {} samples, {} in game code:{}", frame, e.tid, e.what,
+                total, inside, line);
   }
 }
 
@@ -519,15 +591,46 @@ void KeepOtherThreadsOn(uint64_t mask, uintptr_t title_thread, uintptr_t main_th
 // (OpenOrbis declares these with empty parameter lists; the same symbols, typed)
 extern "C" int32_t ps4_pthread_setaffinity(pthread_t, uint64_t) asm("scePthreadSetaffinity");
 extern "C" int32_t ps4_pthread_getaffinity(pthread_t, uint64_t*) asm("scePthreadGetaffinity");
+extern "C" int32_t ps4_pthread_setprio(pthread_t, int) asm("scePthreadSetprio");
+// [ps4 slim] Benchmark measurement (L3 + R3, see ps4_input_driver.cpp) and the
+// audio output's running totals it reads.
+std::atomic<uint32_t> g_benchmark_toggles{0};
+std::atomic<uint64_t> g_audio_gaps_total{0}, g_audio_silent_frames_total{0};
 }  // namespace rex::ps5diag
+// [ps4 slim] Log 013's freeze snapshots: in 16 of 24 freezes the game's render
+// thread was busy converting draw commands while the main thread waited for
+// it, on six cores shared evenly with ~20 job threads. (Test 7 raised the job
+// threads instead: 3-4x the hitches.) The frame's critical path - the game's
+// main and render threads, the renderer's worker and recorder - above them.
+REXCVAR_DEFINE_INT32(ps4_renderer_priority, 0, "PS4",
+                     "PS4 priority for the game's main and render threads and the renderer's "
+                     "worker and recorder (256 highest, 700 normal; 0 = leave at the default)")
+    .range(0, 767);
 REXCVAR_DEFINE_INT32(ps4_audio_core, -1, "PS4",
                      "Core for the audio threads, every other thread kept off it (-1: core 5, "
                      "-2: no layout, every thread anywhere)")
     .range(-2, 6);
+REXCVAR_DEFINE_INT32(ps4_audio_worker_extra_cores, 0, "PS4",
+                     "Additional allowed cores for the audio callback worker; mixer keeps its reserved core")
+    .range(0, 0x7F);
 REXCVAR_DEFINE_INT32(ps4_renderer_cores, 0, "PS4",
                      "CPU mask for the game's render thread and the renderer's worker and recorder "
                      "(0: anywhere but the audio core). 0x0f keeps them on one module (cores 0-3), "
                      "whose shared L2 then holds the commands they hand on")
+    .range(0, 0x7F);
+REXCVAR_DEFINE_INT32(ps4_main_render_cores, 0, "PS4",
+                     "Mask for the game main and render threads only (0 uses their normal masks)")
+    .range(0, 0x7F);
+REXCVAR_DEFINE_BOOL(ps4_renderer_one_module, false, "PS4",
+                    "Slim test 18: with ps4_renderer_cores at 0, the render chain (game render "
+                    "thread, worker, recorder) runs on cores 0-3, one module sharing one L2");
+REXCVAR_DEFINE_BOOL(ps4_audio_reserve_mix_core, false, "PS4",
+                    "Keep the native output, XMA pool and callback off the selected game mixer CPU")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(ps4_audio_worker_cores, 0, "PS4",
+                     "CPU mask for the audio worker (runs the game's sound callback and feeds the "
+                     "output) apart from the game's mixing thread (0: both on the audio core). "
+                     "Apart, each frame's hand-over between them needs no switch on one core")
     .range(0, 0x7F);
 REXCVAR_DEFINE_INT32(ps4_other_cores, 0, "PS4",
                      "CPU mask for every other thread but the audio threads (0: anywhere but the "
@@ -535,7 +638,7 @@ REXCVAR_DEFINE_INT32(ps4_other_cores, 0, "PS4",
     .range(0, 0x7F);
 namespace rex::ps5diag {
 void MarkAudioThread() {
-  if (my_entry) my_entry->audio = true;
+  if (my_entry) my_entry->audio.store(true, std::memory_order_relaxed);
 }
 // [ps4 port] The game's audio mixer needs about a core in play (~5.3 ms of each
 // 5.3 ms sound frame); raised above the render threads it took them ~25% of
@@ -553,13 +656,31 @@ void ApplyPs4AudioCoreLayout() {
   }
   const int core = setting >= 0 ? setting : (process_mask & (1u << 5)) ? 5 : 63 - __builtin_clzll(process_mask);
   const uint64_t audio_mask = uint64_t(1) << core;
+  const uint64_t worker_mask = audio_mask |
+      (process_mask & uint64_t(REXCVAR_GET(ps4_audio_worker_extra_cores)));
+  const uint64_t separate_worker_mask = process_mask & uint64_t(REXCVAR_GET(ps4_audio_worker_cores));
+  const uint64_t configured_callback_mask = separate_worker_mask ? separate_worker_mask : worker_mask;
+  const bool reserve_mix = REXCVAR_GET(ps4_audio_reserve_mix_core);
+  const uint64_t callback_mask = reserve_mix
+      ? rex::audio::CallbackOutsideMixer(process_mask,audio_mask,configured_callback_mask)
+      : configured_callback_mask;
+  const uintptr_t audio_worker = rex::frame_stats::g_audio_worker_thread.load(std::memory_order_relaxed);
   uint64_t other_mask = process_mask & ~audio_mask;
   if (!other_mask || !(process_mask & audio_mask)) return;
   // [ps4 port] The renderer's chain (game render thread -> worker -> recorder)
   // passes every command on: on one module, the next thread finds it in the
   // shared L2 instead of fetching it from the other module.
-  uint64_t renderer_mask = other_mask & uint64_t(REXCVAR_GET(ps4_renderer_cores));
+  // [ps4 slim 18] ps4_renderer_one_module: with ps4_renderer_cores left at 0,
+  // the chain goes on module 0 (cores 0-3) in variant A of the A/B test. Test
+  // 17's profiles: the recorder spends ~30 us per draw, most of it waiting for
+  // memory, much of it command data the worker on the other module just wrote.
+  int32_t renderer_cores = REXCVAR_GET(ps4_renderer_cores);
+  if (!renderer_cores && REXCVAR_GET(ps4_renderer_one_module) && rex::frame_stats::Ps4T18())
+    renderer_cores = 0x0F;
+  uint64_t renderer_mask = other_mask & uint64_t(renderer_cores);
   if (!renderer_mask) renderer_mask = other_mask;
+  const uint64_t main_render = other_mask & uint64_t(REXCVAR_GET(ps4_main_render_cores));
+  const uintptr_t main_thread = rex::frame_stats::g_game_main_thread.load(std::memory_order_relaxed);
   if (const uint64_t others = other_mask & uint64_t(REXCVAR_GET(ps4_other_cores))) other_mask = others;
   const uintptr_t title_thread = rex::frame_stats::g_title_thread.load(std::memory_order_relaxed);
   int count = next_thread.load();
@@ -570,18 +691,47 @@ void ApplyPs4AudioCoreLayout() {
     if (!e.used.load(std::memory_order_acquire)) continue;
     const bool renderer = !std::strcmp(e.what, "worker") || !std::strcmp(e.what, "recorder") ||
                           (title_thread && reinterpret_cast<uintptr_t>(e.pthread) == title_thread);
-    const uint64_t want = e.audio ? audio_mask : renderer ? renderer_mask : other_mask;
+    const bool audio = e.audio.load(std::memory_order_relaxed);
+    const auto id = reinterpret_cast<uintptr_t>(e.pthread);
+    const bool game_pair = main_render && (id == title_thread || id == main_thread);
+    const uint64_t want = audio && id == audio_worker ? callback_mask :
+                          audio ? audio_mask : game_pair ? main_render : renderer ? renderer_mask : other_mask;
+    const bool critical = renderer || reinterpret_cast<uintptr_t>(e.pthread) ==
+                                          rex::frame_stats::g_game_main_thread.load(std::memory_order_relaxed);
+    const int priority = REXCVAR_GET(ps4_renderer_priority);
+    if (critical && !audio && priority > 0 && e.applied_priority != priority) {
+      e.applied_priority = priority;
+      const int result = ps4_pthread_setprio(e.pthread, priority);
+      PS5DIAG_LOG("PS4 priority: tid {} ({}) -> {} (result {:#x})", e.tid, e.what, priority,
+                  uint32_t(result));
+    }
     if (e.applied_mask == want) continue;
+    const int error = ps4_pthread_setaffinity(e.pthread, want);
+    if (error) {
+      if (e.last_affinity_error != error || e.last_failed_mask != want) {
+        PS5DIAG_LOG("PS4 affinity failed: role={} tid={} mask={:#x} error={}", e.what, e.tid, want, error);
+        e.last_affinity_error = error;
+        e.last_failed_mask = want;
+        ++failed;
+      }
+      continue;
+    }
+    e.last_affinity_error = 0;
     e.applied_mask = want;
-    if (ps4_pthread_setaffinity(e.pthread, want) != 0) ++failed;
-    else if (e.audio) ++moved_audio;
+    if (reserve_mix && (audio || !std::strcmp(e.what,"xma-pool") || !std::strcmp(e.what,"audio-out"))) {
+      uint64_t actual=0;
+      const int read_rc=ps4_pthread_getaffinity(e.pthread,&actual);
+      PS5DIAG_LOG("PS4 audio isolation: role={} tid={} mix={} callback={} requested={:#x} actual={:#x} read-result={:#x}",
+                 e.what,e.tid,audio && id!=audio_worker,audio && id==audio_worker,want,actual,uint32_t(read_rc));
+    }
+    if (audio) ++moved_audio;
     else if (renderer) ++moved_renderer;
     else ++moved_other;
   }
   if (moved_audio || moved_renderer || moved_other || failed) {
-    PS5DIAG_LOG("PS4 cores: process {:#x}, audio core {}, renderer {:#x}, others {:#x}: moved {} audio, "
+    PS5DIAG_LOG("PS4 cores: process {:#x}, audio core {}, callback {:#x}, renderer {:#x}, others {:#x}: moved {} audio, "
                 "{} renderer and {} other threads ({} failed)",
-                process_mask, core, renderer_mask, other_mask, moved_audio, moved_renderer, moved_other,
+                process_mask, core, callback_mask, renderer_mask, other_mask, moved_audio, moved_renderer, moved_other,
                 failed);
   }
 }

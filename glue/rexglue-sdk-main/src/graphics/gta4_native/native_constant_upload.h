@@ -40,7 +40,15 @@ class NativeConstantUploadTracker {
       return std::nullopt;
     }
 
-    size_t written = 0;
+    // The tracker owns the mapped arena. A reservation can skip alignment
+    // padding or the unused tail of a previous constant bank. Initialize
+    // those virgin bytes once, before extending the contiguous readable prefix.
+    const size_t padding = offset > initialized_bytes_ ? offset - initialized_bytes_ : 0;
+    if (padding > std::numeric_limits<size_t>::max() - written_bytes_ - source.size()) {
+      return std::nullopt;
+    }
+    if (padding) std::memset(storage.data() + initialized_bytes_, 0, padding);
+    size_t written = padding;
     // Only the initialized, cached prefix may be read. Uninitialized tails and
     // uncached heaps take a single sequential copy/conversion path instead of
     // repeating comparison and initialization branches for every register.

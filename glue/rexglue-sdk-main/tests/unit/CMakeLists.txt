@@ -23,6 +23,7 @@ add_executable(unit_tests
     audio/audio_conversion_test.cpp
     audio/audio_ring_test.cpp
     audio/audio_clock_test.cpp
+    audio/gta4_audio_mixer_helpers_test.cpp
     graphics/postfx_resource_pool_test.cpp
     graphics/depth_handoff_util_test.cpp
     graphics/alpha_to_coverage_util_test.cpp

@@ -9,15 +9,15 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
-#include <cstring>
-
 #include <rex/audio/xma/register_file.h>
 #include <rex/math.h>
 
 namespace rex::audio {
 
 XmaRegisterFile::XmaRegisterFile() {
-  std::memset(values, 0, sizeof(values));
+  for (auto& value : values) {
+    value.store(0, std::memory_order_relaxed);
+  }
 }
 
 const XmaRegisterInfo* XmaRegisterFile::GetRegisterInfo(uint32_t index) {

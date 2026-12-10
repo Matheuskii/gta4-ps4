@@ -12,6 +12,10 @@
 #include <SDL3/SDL_timer.h>
 #include <rex/input/input_trace.h>
 #include <rex/runtime.h>
+#include <rex/platform.h>
+#if REX_PLATFORM_PS4
+#include <rex/ps4_dev_automation.h>
+#endif
 
 #include "gta4_init.h"
 #if !defined(GTA4_SONY_LEGACY_HOST)
@@ -101,6 +105,7 @@ bool PhoneVisible(uint8_t* base) {
 struct GuestSnapshot {
   GTA4SonyLocalPlayer player{};
   bool valid = false;
+  bool frontend = false;
 };
 
 // A scoped output pointer permits using the existing alias callback without
@@ -149,9 +154,10 @@ void ReadAliased(PPCContext&, uint8_t* base) {
 #if !defined(GTA4_SONY_LEGACY_HOST)
   title_owned = GTA4_TouchTitleInputOwned();
 #endif
+  out.frontend = FrontendActive(base);
   state.active = gta4::sony::GameplayOwned(
       playing, REX_LOAD_U32(info + 1200), REX_LOAD_U32(kGameMode) == 1,
-      REX_LOAD_U32(ped + 2496), FrontendActive(base), PhoneVisible(base),
+      REX_LOAD_U32(ped + 2496), out.frontend, PhoneVisible(base),
       REX_LOAD_U32(kMinigame) != 0, title_owned || REX_LOAD_U32(kCutscene) != 0);
   state.gestures_owned = state.active;
   const uint32_t aim = kGameplayControl + kActionArray + 6 * kActionStride;
@@ -263,6 +269,14 @@ void GTA4_SonyEndPoll(PPCContext& context, uint8_t* base) {
   const auto snapshot = ReadSnapshot(context, base);
   const auto options = sony::GetOptions();
   const uint64_t now = SDL_GetTicks();
+#if REX_PLATFORM_PS4
+  const auto& local=snapshot.player;
+  rex::ps4dev::Publish(snapshot.valid && snapshot.frontend,
+                       snapshot.valid && local.state.active, false);
+  rex::ps4dev::PublishRoute(now,snapshot.valid && local.state.active && local.position_valid,
+      local.position[0],local.position[1],local.position[2],
+      local.state.in_vehicle,unsigned(local.state.wanted),unsigned(local.state.episode));
+#endif
   std::array<sony::Input, 4> input;
   for (uint32_t user = 0; user < input.size(); ++user) {
     input[user] = sony::GetService().Consume(user, now, options);

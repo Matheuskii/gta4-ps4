@@ -81,7 +81,7 @@ TEST_CASE("Invalid constant upload bounds cannot mutate storage or counters",
   NativeConstantUploadTracker uploads;
   std::array<uint8_t, 64> storage{}, source{};
   const auto initial = storage;
-  CHECK_FALSE(uploads.Write(storage, 16, std::span(source).first(16), false));
+  CHECK_FALSE(uploads.Write(storage, storage.size(), std::span(source).first(16), false));
   CHECK_FALSE(uploads.Write(storage, 1, std::span(source).first(16), false));
   CHECK_FALSE(uploads.Write(storage, 0, std::span(source).first(15), false));
   CHECK_FALSE(uploads.Write(std::span(storage).first(16), 0, source, false));
@@ -90,6 +90,30 @@ TEST_CASE("Invalid constant upload bounds cannot mutate storage or counters",
   CHECK(storage == initial);
   CHECK(uploads.initialized_bytes() == 0);
   CHECK(uploads.written_bytes() == 0);
+}
+
+TEST_CASE("Aligned constant reservations initialize skipped bytes once", "[native-upload][constants]") {
+  for (bool compare : {false, true}) {
+    NativeConstantUploadTracker uploads;
+    std::array<uint8_t, 96> storage;
+    storage.fill(0xCD);
+    std::array<uint8_t, 16> data;
+    data.fill(0x5A);
+    REQUIRE(uploads.Write(storage, 0, data, false, compare) == 16);
+    REQUIRE(uploads.Write(storage, 64, data, false, compare) == 64);
+    CHECK(uploads.initialized_bytes() == 80);
+    CHECK(uploads.written_bytes() == 80);
+    CHECK(std::ranges::equal(std::span(storage).first(16), data));
+    CHECK(std::all_of(storage.begin() + 16, storage.begin() + 64, [](uint8_t v) { return v == 0; }));
+    CHECK(std::all_of(storage.begin() + 80, storage.end(), [](uint8_t v) { return v == 0xCD; }));
+    uploads.BeginFrame();
+    REQUIRE(uploads.Write(storage, 32, data, true, compare) == 16);
+    CHECK(std::ranges::equal(std::span(storage).subspan(64, 16), data));
+    uploads.ResetStorage();
+    storage.fill(0xCD);
+    REQUIRE(uploads.Write(storage, 16, data, false, compare) == 32);
+    CHECK(std::all_of(storage.begin(), storage.begin() + 16, [](uint8_t v) { return v == 0; }));
+  }
 }
 
 TEST_CASE("Partial constant uploads retain every draw snapshot across frame-slot reuse",
@@ -205,4 +229,28 @@ TEST_CASE("Grouped constant comparison never skips initialization at a partial g
       REQUIRE(uploads.Write(storage, 0, source, guest) == 0);
     }
   }
+}
+
+TEST_CASE("Frame generation map constructs only on insertion and survives growth", "[native-upload][map]") {
+  FrameGenerationMap<uint64_t, uint64_t> map;
+  REQUIRE(map.ReserveBuckets(4));
+  unsigned calls = 0;
+  auto make = [&](uint64_t& value) { ++calls; value = 123; return true; };
+  auto first = map.FindOrInsertWith(7, make);
+  REQUIRE(first);
+  CHECK(first.inserted);
+  CHECK(*first.value == 123);
+  auto hit = map.FindOrInsertWith(7, make);
+  REQUIRE(hit);
+  CHECK_FALSE(hit.inserted);
+  CHECK(calls == 1);
+  auto failed = map.FindOrInsertWith(8, [&](uint64_t&) { ++calls; return false; });
+  CHECK_FALSE(failed);
+  CHECK(map.Find(8) == nullptr);
+  for (uint64_t i = 100; i < 300; ++i) REQUIRE(map.Insert(i, i * 2));
+  REQUIRE(map.Find(7));
+  CHECK(*map.Find(7) == 123);
+  map.ResetGeneration();
+  CHECK(map.Find(7) == nullptr);
+  REQUIRE(map.FindOrInsertWith(7, make).inserted);
 }

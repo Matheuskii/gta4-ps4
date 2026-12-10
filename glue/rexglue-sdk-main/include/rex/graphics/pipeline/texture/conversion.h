@@ -25,6 +25,10 @@ namespace rex::graphics::texture_conversion {
 typedef std::function<void(xenos::Endian, void*, const void*, size_t)> CopyBlockCallback;
 
 void CopySwapBlock(xenos::Endian endian, void* output, const void* input, size_t length);
+inline constexpr uint32_t EndianWordSize(xenos::Endian endian) {
+  return endian == xenos::Endian::kNone ? 1u : endian == xenos::Endian::k8in16 ? 2u : 4u;
+}
+
 // Copy one visible row of equal-size, power-of-two guest and host blocks.
 // offset_at maps an absolute X in the packed mip to a byte offset in its layer.
 template <typename OffsetAt>
@@ -34,11 +38,8 @@ bool CopySwapBlockRow(xenos::Endian endian, uint8_t* destination, const uint8_t*
   // Xenos 2D and 3D tiles keep at most eight adjacent blocks (16 bytes)
   // contiguous. Packed mips may begin in the middle of one such group.
   const uint32_t tile_group = std::clamp(16u / block_bytes, 1u, 8u);
-  const uint32_t swap_bytes = endian == xenos::Endian::kNone ? 1u
-                              : endian == xenos::Endian::k8in16 ? 2u : 4u;
-  // Keep the scalar loop when neighboring blocks cannot share a copy.
-  // CopySwapBlock only swaps complete words within each guest block.
-  if ((tiled && tile_group == 1) || block_bytes < swap_bytes) {
+  const uint32_t swap_bytes = EndianWordSize(endian);
+  if (tiled && tile_group == 1) {
     for (uint32_t x = 0; x < width; ++x) {
       const int32_t offset = offset_at(source_x + x);
       if (offset < 0) return false;
@@ -54,7 +55,25 @@ bool CopySwapBlockRow(xenos::Endian endian, uint8_t* destination, const uint8_t*
       return false;
     }
     const size_t bytes = size_t(count) * block_bytes;
-    CopySwapBlock(endian, destination, layer + offset, bytes);
+    if (block_bytes >= swap_bytes) {
+      CopySwapBlock(endian, destination, layer + offset, bytes);
+    } else {
+      // Lane selection is relative to the guest word, even if the visible
+      // row starts or ends in the middle of it. Bulk-copy complete words.
+      const uint32_t lane_xor = endian == xenos::Endian::k8in16 ? 1u
+                                : endian == xenos::Endian::k8in32 ? 3u : 2u;
+      size_t i = 0;
+      while (i < bytes && ((offset + i) & (swap_bytes - 1))) {
+        destination[i] = layer[(offset + i) ^ lane_xor];
+        ++i;
+      }
+      const size_t whole_bytes = (bytes - i) & ~size_t(swap_bytes - 1);
+      if (whole_bytes) {
+        CopySwapBlock(endian, destination + i, layer + offset + i, whole_bytes);
+        i += whole_bytes;
+      }
+      for (; i < bytes; ++i) destination[i] = layer[(offset + i) ^ lane_xor];
+    }
     destination += bytes;
     source_x += count;
     width -= count;

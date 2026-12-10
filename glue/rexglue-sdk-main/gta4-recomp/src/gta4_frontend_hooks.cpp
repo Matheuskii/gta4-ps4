@@ -1,3 +1,4 @@
+#include "gta4_guest_fma.h"
 #include "gta4_quicksave_hooks.h"
 #include "gta4_aspect_hooks.h"
 #include "gta4_frontend_hooks.h"
@@ -199,6 +200,9 @@ enum class TextId : uint8_t {
   k16x,
   k1080p,
   kFull,
+#if REX_PLATFORM_PS4
+  k20Fps,
+#endif
   k30Fps,
   k40Fps,
   k60Fps,
@@ -324,6 +328,9 @@ constexpr std::array kPresentChoices = {
     Choice{"immediate", TextId::kOff},
 };
 constexpr std::array kFrameLimitChoices = {
+#if REX_PLATFORM_PS4
+    Choice{"20", TextId::k20Fps},
+#endif
     Choice{"30", TextId::k30Fps},
     Choice{"40", TextId::k40Fps},
     Choice{"60", TextId::k60Fps},
@@ -591,6 +598,9 @@ constexpr std::array<std::string_view, static_cast<size_t>(TextId::kCount)> kStr
     "16x",
     "1080p",
     "Full",
+#if REX_PLATFORM_PS4
+    "20 FPS",
+#endif
     "30 FPS",
     "40 FPS",
     "60 FPS",

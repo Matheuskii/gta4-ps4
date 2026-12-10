@@ -50,6 +50,9 @@ extern "C" {
 // https://github.com/koolkdev/libertyv/blob/master/libav_wrapper/xma2dec.c
 
 #if REX_PLATFORM_PS4
+#include <rex/audio/ps4_audio_profile.h>
+#include <rex/ps5_diag.h>
+REXCVAR_DECLARE(bool, ps4_audio_reserve_mix_core);
 namespace rex::system {
 void Ps4NoteAudioWait(uint32_t lr, uint32_t kind, uint64_t us);  // (xobject.cpp; audio threads only)
 bool Ps4IsAudioThread();
@@ -72,15 +75,19 @@ std::unique_lock<std::mutex> Ps4TimedXmaLock(std::mutex& mutex, uint32_t kind) {
 #endif
 
 #if REX_PLATFORM_PS4
+REXCVAR_DEFINE_BOOL(ps4_xma_recycle_retire_batch, false, "Audio", "Experimental retain bounded retired pointer-vector capacity; never reuse codec state")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(ps4_xma_decoder_pool, true, "Audio",
                     "PS4: fresh XMA decoders are opened (and old ones freed) on a helper thread "
                     "ahead of time; the game's audio thread only swaps one in");
+REXCVAR_DEFINE_UINT32(ps4_xma_ready_per_format, 6, "Audio",
+                      "Maximum fresh XMA decoders prepared per active format").range(1, 12);
 namespace {
 // [ps4 port] Each guest clear/release of an XMA context needs a fresh FFmpeg
 // decoder (xma_decoder_lifecycle.h), and opening one builds its MDCT tables:
 // ~6% of the game's audio mixing thread in play (CVI), which has no time to
-// spare. Here a helper thread keeps a few opened decoders ready per format the
-// game has asked for, and frees the retired ones.
+// spare. Here a helper thread prewarms common formats at PS4 startup, keeps a
+// few opened decoders ready per active format, and frees retired ones.
 class Ps4XmaDecoderPool {
  public:
   static Ps4XmaDecoderPool& Get() {
@@ -93,6 +100,7 @@ class Ps4XmaDecoderPool {
     codec_ = codec;
     Format& format = FormatFor(sample_rate, channels);
     format.wanted = true;
+    format.target_ready = ready_target_;
     AVCodecContext* context = nullptr;
     if (!format.ready.empty()) {
       context = format.ready.back();
@@ -108,6 +116,18 @@ class Ps4XmaDecoderPool {
     condition_.notify_one();
     return context;
   }
+  void Warm(AVCodec* codec) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    codec_ = codec;
+    for (int sample_rate : rex::audio::kIdToSampleRate) {
+      for (int channels : {1, 2}) {
+        Format& format = FormatFor(sample_rate, channels);
+        format.wanted = true;
+        format.target_ready = std::max<size_t>(format.target_ready, 1);
+      }
+    }
+    condition_.notify_one();
+  }
   void Retire(AVCodecContext* context) {
     if (!context) return;
     std::lock_guard<std::mutex> lock(mutex_);
@@ -116,10 +136,11 @@ class Ps4XmaDecoderPool {
   }
 
  private:
-  static constexpr size_t kReady = 3;
+  const size_t ready_target_ = std::clamp<uint32_t>(REXCVAR_GET(ps4_xma_ready_per_format), 1, 12);
   struct Format {
     int sample_rate = 0, channels = 0;
     bool wanted = false;
+    size_t target_ready = 0;
     std::vector<AVCodecContext*> ready;
   };
   Ps4XmaDecoderPool() {
@@ -134,23 +155,39 @@ class Ps4XmaDecoderPool {
   Format* Short() {
     if (!codec_) return nullptr;
     for (Format& format : formats_)
-      if (format.wanted && format.ready.size() < kReady) return &format;
+      if (format.wanted && format.ready.size() < format.target_ready) return &format;
     return nullptr;
   }
   void Run() {
+    // Raw std::thread is not registered by rex::thread. Let the existing
+    // layout monitor exclude this worker from the reserved mixer CPU.
+    if (REXCVAR_GET(ps4_audio_reserve_mix_core)) rex::ps5diag::RegisterThread("xma-pool");
+    const bool recycle_batch = REXCVAR_GET(ps4_xma_recycle_retire_batch);
+    std::vector<AVCodecContext*> scratch;
     std::unique_lock<std::mutex> lock(mutex_);
     while (true) {
       condition_.wait(lock, [this] { return !retired_.empty() || Short(); });
       std::vector<AVCodecContext*> retired;
+      if (recycle_batch) scratch.swap(retired);
       retired.swap(retired_);
       Format* format = Short();
       const int sample_rate = format ? format->sample_rate : 0;
       const int channels = format ? format->channels : 0;
       AVCodec* codec = codec_;
       lock.unlock();
-      for (AVCodecContext* context : retired) avcodec_free_context(&context);
+      for (AVCodecContext* context : retired) {
+        rex::audio::profile::Span measured(rex::audio::profile::kPoolFree);
+        avcodec_free_context(&context);
+      }
+      if (recycle_batch) {
+        retired.clear();
+        // Bound retained capacity after an unusual burst; free outside lock.
+        if (retired.capacity() <= 256) scratch.swap(retired);
+        else std::vector<AVCodecContext*>().swap(retired);
+      }
       AVCodecContext* fresh = nullptr;
       if (format) {
+        rex::audio::profile::Span measured(rex::audio::profile::kPoolOpen);
         fresh = avcodec_alloc_context3(codec);
         if (fresh) {
           fresh->sample_rate = sample_rate;
@@ -212,6 +249,11 @@ int XmaContext::Setup(uint32_t id, memory::Memory* memory, uint32_t guest_ptr) {
     REXAPU_ERROR("XmaContext {}: Codec not found", id);
     return 1;
   }
+#if REX_PLATFORM_PS4
+  if (id == 0 && REXCVAR_GET(ps4_xma_decoder_pool)) {
+    Ps4XmaDecoderPool::Get().Warm(av_codec_);
+  }
+#endif
 
   av_context_ = avcodec_alloc_context3(av_codec_);
   if (!av_context_) {
@@ -234,6 +276,9 @@ int XmaContext::Setup(uint32_t id, memory::Memory* memory, uint32_t guest_ptr) {
 }
 
 bool XmaContext::Work() {
+#if REX_PLATFORM_PS4
+  profile::Span measured(profile::kWork);
+#endif
   handoff::Span handoff_work("xma-work", id_, guest_ptr_);
   if (!is_allocated() || !is_enabled()) {
     return false;
@@ -361,6 +406,9 @@ void XmaContext::ClearLocked(XMA_CONTEXT_DATA* data) {
 }
 
 void XmaContext::ResetDecoderStreamLocked() {
+#if REX_PLATFORM_PS4
+  profile::Span measured(profile::kReset);
+#endif
   // Invalidate the complete stream, including decoded-but-unconsumed samples.
   // Actual codec allocation occurs lazily, after the new format is known.
   decoder_reset_pending_ = true;
@@ -640,11 +688,15 @@ void XmaContext::Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* 
 }
 
 int XmaContext::PrepareDecoder(int sample_rate, bool is_two_channel) {
+#if REX_PLATFORM_PS4
+  profile::Span measured(profile::kPrepare);
+#endif
   sample_rate = GetSampleRate(sample_rate);
   const int channels = is_two_channel ? 2 : 1;
 #if REX_PLATFORM_PS4
   // A fresh decoder from the pool when one is needed (same conditions as
   // PrepareXmaDecoderForStream); the old one is freed on the pool's thread.
+  std::chrono::steady_clock::time_point missed_at{};
   if (REXCVAR_GET(ps4_xma_decoder_pool) && av_codec_ && av_frame_ && sample_rate > 0 &&
       (decoder_reset_pending_ || !av_context_ || !avcodec_is_open(av_context_) ||
        av_context_->sample_rate != sample_rate || av_context_->channels != channels)) {
@@ -655,11 +707,23 @@ int XmaContext::PrepareDecoder(int sample_rate, bool is_two_channel) {
       decoder_reset_pending_ = false;
       return 1;
     }
+    missed_at = std::chrono::steady_clock::now();
   }
 #endif
   const bool reset_requested = decoder_reset_pending_;
   const int result = PrepareXmaDecoderForStream(
       av_codec_, av_context_, av_frame_, decoder_reset_pending_, sample_rate, channels);
+#if REX_PLATFORM_PS4
+  if (missed_at != std::chrono::steady_clock::time_point{}) {
+    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - missed_at).count();
+    static std::atomic<uint64_t> opens{0}, elapsed{0};
+    const auto total = elapsed.fetch_add(us, std::memory_order_relaxed) + us;
+    const auto count = opens.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (count % 256 == 0)
+      REXAPU_WARN("PS4 XMA synchronous prepare: count={} total-us={} last-us={}", count,total,us);
+  }
+#endif
   if (result < 0) {
     char error[AV_ERROR_MAX_STRING_SIZE];
     av_strerror(result, error, sizeof(error));
@@ -692,6 +756,9 @@ void XmaContext::PreparePacket(uint32_t frame_size, uint32_t frame_padding) {
 
 bool XmaContext::DecodePacket(AVCodecContext* av_context, const AVPacket* av_packet,
                               AVFrame* av_frame) {
+#if REX_PLATFORM_PS4
+  profile::Span measured(profile::kPacket);
+#endif
   auto ret = avcodec_send_packet(av_context, av_packet);
   if (ret < 0) {
     char errbuf[AV_ERROR_MAX_STRING_SIZE];
@@ -735,8 +802,6 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
   }
 
   uint8_t* current_input_buffer = GetCurrentInputBuffer(data);
-
-  input_buffer_.fill(0);
 
   if (!data->output_buffer_block_count) {
     REXAPU_ERROR("XmaContext {}: Error - Received 0 for output_buffer_block_count!", id());
@@ -801,10 +866,15 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
     return;
   }
 
+  if (relative_offset >= kBitsPerPacket) {
+    data->error_status = 4;
+    return;
+  }
   kPacketInfo packet_info = GetPacketInfo(packet, relative_offset);
   const uint32_t packet_to_skip = skip_count + 1;
   const uint32_t next_packet_index = packet_index + packet_to_skip;
 
+  bool joined_packets = false;
   // Frame header split across packet boundary.
   if (packet_info.current_frame_size_ == 0) {
     const uint8_t* next_packet = GetNextPacket(data, next_packet_index, current_input_packet_count);
@@ -816,6 +886,7 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
     std::memcpy(input_buffer_.data() + kBytesPerPacketData, next_packet + kBytesPerPacketHeader,
                 kBytesPerPacketData);
 
+    joined_packets = true;
     BitStream combined(input_buffer_.data(), (kBitsPerPacket - kBitsPerPacketHeader) * 2);
     combined.SetOffset(relative_offset - kBitsPerPacketHeader);
 
@@ -840,37 +911,43 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
     return;
   }
 
-  if (packet_info.isLastFrameInPacket()) {
-    if (stream.BitsRemaining() < packet_info.current_frame_size_) {
-      const uint8_t* next_packet =
-          GetNextPacket(data, next_packet_index, current_input_packet_count);
-      if (!next_packet) {
-        data->error_status = 4;
-        return;
-      }
-      std::memcpy(input_buffer_.data() + kBytesPerPacketData, next_packet + kBytesPerPacketHeader,
-                  kBytesPerPacketData);
-    }
-  }
-
-  std::memcpy(input_buffer_.data(), packet + kBytesPerPacketHeader, kBytesPerPacketData);
-
-  stream = BitStream(input_buffer_.data(), (kBitsPerPacket - kBitsPerPacketHeader) * 2);
-  stream.SetOffset(relative_offset - kBitsPerPacketHeader);
-  if (packet_info.current_frame_size_ < kBitsPerFrameHeader ||
-      packet_info.current_frame_size_ > stream.BitsRemaining()) {
+  // Most frames fit in the current packet. Only assemble a continuation
+  // when it is actually needed. A split header already assembled both packets.
+  const uint32_t frame_bits = packet_info.current_frame_size_;
+  if (relative_offset < kBitsPerPacketHeader ||
+      frame_bits < kBitsPerFrameHeader ||
+      frame_bits > kBytesPerPacketData * 16 - (relative_offset - kBitsPerPacketHeader)) {
     data->error_status = 4;
-    handoff::Record("xma-error", id_, {packet_info.current_frame_size_,
-                    stream.BitsRemaining()}, "frame-exceeds-assembled-packets");
     return;
   }
-
-  xma_frame_.fill(0);
-
-  const uint32_t padding_start =
-      static_cast<uint8_t>(stream.Copy(xma_frame_.data() + 1, packet_info.current_frame_size_));
-
-  raw_frame_.fill(0);
+  const uint8_t* frame_start = packet + relative_offset / 8;
+  if (joined_packets || frame_bits > stream.BitsRemaining()) {
+    if (!joined_packets) {
+      std::memcpy(input_buffer_.data(), packet + kBytesPerPacketHeader, kBytesPerPacketData);
+      auto* continuation = input_buffer_.data() + kBytesPerPacketData;
+      if (packet_info.isLastFrameInPacket()) {
+        const uint8_t* next = GetNextPacket(data, next_packet_index, current_input_packet_count);
+        if (!next) {
+          data->error_status = 4;
+          return;
+        }
+        std::memcpy(continuation, next + kBytesPerPacketHeader, kBytesPerPacketData);
+      } else {
+        // Preserve the legacy zero-filled continuation for inconsistent packet metadata.
+        std::memset(continuation, 0, kBytesPerPacketData);
+      }
+    }
+    frame_start = input_buffer_.data() + (relative_offset - kBitsPerPacketHeader) / 8;
+  }
+  const uint32_t padding_start = relative_offset & 7;
+  const uint32_t bit_end = padding_start + frame_bits;
+  const size_t bytes = (bit_end + 7) / 8;
+  static_assert(kPacketPadding >= AV_INPUT_BUFFER_PADDING_SIZE);
+  auto* payload = xma_frame_.data() + 1;
+  std::memcpy(payload, frame_start, bytes);
+  payload[0] &= 0xffu >> padding_start;
+  if (bit_end & 7) payload[bytes - 1] &= 0xffu << (8 - (bit_end & 7));
+  std::memset(payload + bytes, 0, kPacketPadding);
 
   const uint64_t handoff_decode_start=handoff::Enabled()?handoff::Clock():0;
   if (PrepareDecoder(data->sample_rate, bool(data->is_stereo)) < 0) {
@@ -962,6 +1039,9 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
 
 void XmaContext::ConvertFrame(const uint8_t** samples, bool is_two_channel,
                               uint8_t* output_buffer) {
+#if REX_PLATFORM_PS4
+  profile::Span measured(profile::kConvert);
+#endif
   // Loop through every sample, convert and drop it into the output array.
   // If more than one channel, we need to interleave the samples from each
   // channel next to each other. Always saturate because FFmpeg output is

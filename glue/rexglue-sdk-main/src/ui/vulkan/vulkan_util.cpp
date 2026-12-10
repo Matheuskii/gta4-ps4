@@ -128,9 +128,28 @@ bool CreateDedicatedAllocationImage(const VulkanDevice* const vulkan_device,
   // creation chains (external memory, format lists, etc.) require their own
   // matching properties2 query and continue through the existing creation path.
   // Why an image could not be made (rare; the caller only sees false).
-  const auto log_failure = [&](const char* step, int result, uint64_t size) {
+  const auto log_failure = [&](const char* step, int result, uint64_t size, uint32_t type = UINT32_MAX) {
     static std::atomic<uint32_t> count{0};
-    if (count.fetch_add(1, std::memory_order_relaxed) < 32) {
+    const auto occurrence = count.fetch_add(1, std::memory_order_relaxed);
+    if (occurrence < 32 || occurrence % 256 == 0) {
+      if (type != UINT32_MAX) {
+        VkPhysicalDeviceMemoryProperties props{};
+        const auto* instance = vulkan_device->vulkan_instance();
+        instance->functions().vkGetPhysicalDeviceMemoryProperties(vulkan_device->physical_device(), &props);
+        const auto heap = props.memoryTypes[type].heapIndex;
+        VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{};
+        budget.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+        VkPhysicalDeviceMemoryProperties2 ext{};
+        ext.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
+        ext.pNext = &budget;
+        const bool available = vulkan_device->extensions().ext_EXT_memory_budget &&
+            instance->extensions().ext_1_1_KHR_get_physical_device_properties2 &&
+            instance->functions().vkGetPhysicalDeviceMemoryProperties2;
+        if (available) instance->functions().vkGetPhysicalDeviceMemoryProperties2(vulkan_device->physical_device(), &ext);
+        REXLOG_WARN("vulkan: image allocation type={} heap={} flags={:X} heap-size={} budget-valid={} budget={} usage={}",
+                    type, heap, props.memoryTypes[type].propertyFlags, props.memoryHeaps[heap].size,
+                    available, budget.heapBudget[heap], budget.heapUsage[heap]);
+      }
       REXLOG_WARN("vulkan: image {} failed: result={} format={} extent={}x{} samples={} "
                   "usage={:08X} size={}",
                   step, result, uint32_t(create_info.format), create_info.extent.width,
@@ -179,7 +198,7 @@ bool CreateDedicatedAllocationImage(const VulkanDevice* const vulkan_device,
   VkDeviceMemory memory;
   if (const VkResult result = dfn.vkAllocateMemory(device, &memory_allocate_info, nullptr, &memory);
       result != VK_SUCCESS) {
-    log_failure("allocate", int(result), memory_requirements.size);
+    log_failure("allocate", int(result), memory_requirements.size, memory_type);
     dfn.vkDestroyImage(device, image, nullptr);
     return false;
   }

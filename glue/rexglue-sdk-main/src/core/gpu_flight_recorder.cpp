@@ -365,7 +365,7 @@ struct Recorder::Impl {
   std::size_t next_index = 0;
   std::size_t retained_count = 0;
   bool is_enabled = false;
-  bool frozen = false;
+  std::atomic<bool> frozen{false};
   bool dumped = false;
 };
 
@@ -376,10 +376,14 @@ Recorder::~Recorder() = default;
 
 bool Recorder::enabled() const noexcept { return impl_->is_enabled; }
 
+bool Recorder::recording() const noexcept {
+  return impl_->is_enabled && !impl_->frozen.load(std::memory_order_relaxed);
+}
+
 void Recorder::Record(std::string_view operation, uint64_t object,
                       uint64_t submission, uint64_t frame, uint64_t value0,
                       uint64_t value1, int32_t result) {
-  if (!impl_->is_enabled) {
+  if (!recording()) {
     return;
   }
   std::lock_guard lock(impl_->mutex);
@@ -464,6 +468,7 @@ Recorder& GlobalRecorder() {
 }  // namespace
 
 bool IsEnabled() { return GlobalRecorder().enabled(); }
+bool IsRecording() { return GlobalRecorder().recording(); }
 
 void Record(std::string_view operation, uint64_t object, uint64_t submission,
             uint64_t frame, uint64_t value0, uint64_t value1, int32_t result) {

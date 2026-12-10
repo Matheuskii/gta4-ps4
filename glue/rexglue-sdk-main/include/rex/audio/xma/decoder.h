@@ -41,7 +41,9 @@ class XmaDecoder {
   X_STATUS Setup(system::KernelState* kernel_state);
   void Shutdown();
 
-  uint32_t context_array_ptr() const { return register_file_[XmaRegister::ContextArrayAddress]; }
+  uint32_t context_array_ptr() const {
+    return register_file_.Load(XmaRegister::ContextArrayAddress);
+  }
 
   uint32_t AllocateContext();
   void ReleaseContext(uint32_t guest_ptr);
@@ -81,6 +83,7 @@ class XmaDecoder {
   rex::thread::Fence resume_fence_;  // Signaled when resume requested.
 
   XmaRegisterFile register_file_;
+  std::mutex context_index_mutex_;
 
   static const uint32_t kContextCount = 320;
   static const uint32_t kContextsPerKickRegister = 32;

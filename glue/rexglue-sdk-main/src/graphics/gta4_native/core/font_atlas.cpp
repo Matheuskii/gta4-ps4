@@ -51,9 +51,18 @@ const VectorFontAtlas* FindVectorFontAtlas(VectorFontSet set, size_t atlas_index
     auto path = rex::filesystem::GetResourcesFolder() / "font_atlases" / atlas.filename;
     std::error_code error;
     if (!std::filesystem::is_regular_file(path, error)) {
-#ifdef GTA4_NATIVE_FONT_ASSET_ROOT
-      path = std::filesystem::path(GTA4_NATIVE_FONT_ASSET_ROOT) / atlas.filename;
+#if REX_PLATFORM_PS4
+      const auto user_path =
+          rex::filesystem::GetUserFolder() / "LibertyRecomp" / "font_atlases" / atlas.filename;
+      if (std::filesystem::is_regular_file(user_path, error)) {
+        path = user_path;
+      } else
 #endif
+      {
+#ifdef GTA4_NATIVE_FONT_ASSET_ROOT
+        path = std::filesystem::path(GTA4_NATIVE_FONT_ASSET_ROOT) / atlas.filename;
+#endif
+      }
     }
     std::ifstream stream(path, std::ios::binary | std::ios::ate);
     const auto size = stream ? stream.tellg() : std::streampos(-1);
@@ -73,6 +82,14 @@ const VectorFontAtlas* FindVectorFontAtlas(VectorFontSet set, size_t atlas_index
     }
     atlas.alpha.resize(size_t(width) * height);
     for (size_t i = 0; i < atlas.alpha.size(); ++i) atlas.alpha[i] = rgba[i * 4 + 3];
+    // The PNG is immutable. Generate its lower levels once, before publishing the atlas.
+    const auto levels = FontCoverageMips(atlas.alpha, kFontAtlasExtent, kFontMipLevels);
+    size_t tail_bytes = 0;
+    for (size_t level = 1; level < levels.size(); ++level) tail_bytes += levels[level].size();
+    atlas.mip_tail.reserve(tail_bytes);
+    for (size_t level = 1; level < levels.size(); ++level) {
+      atlas.mip_tail.insert(atlas.mip_tail.end(), levels[level].begin(), levels[level].end());
+    }
     REXLOG_INFO("native-fonts: loaded atlas={} extent={} alpha-hash={:016X}",
                 atlas.filename, kFontAtlasExtent, XXH3_64bits(atlas.alpha.data(), atlas.alpha.size()));
   });

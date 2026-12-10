@@ -80,6 +80,16 @@ class NativePipelineLookupMemo {
     return Pipeline{};
   }
 
+  Pipeline FindSignedExact(const void* owner, uint64_t signature, const FixedState& fixed,
+                           const Context& context) const {
+    if (!owner || !context.lifetime || !signature) return Pipeline{};
+    for (size_t i = 0; i < kEntries; ++i) {
+      if (pipelines_[i] && signatures_[i] == signature && owner == owners_[i] &&
+          context == contexts_[i] && fixed == fixed_[i]) return pipelines_[i];
+    }
+    return Pipeline{};
+  }
+
   void Store(const void* owner, const FixedState& fixed, const Context& context, Pipeline pipeline,
              uint64_t signature = 0) {
     if (!owner || !context.lifetime || !pipeline) {

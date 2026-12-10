@@ -29,6 +29,12 @@
 #include <new>
 #include <span>
 
+#if REX_PLATFORM_PS4
+#include <rex/cvar.h>
+REXCVAR_DEFINE_BOOL(ps4_stream_read_probe, false, "PS4",
+                    "Log successful reads and decoded blocks in the streaming diagnostic window");
+#endif
+
 namespace rex::system {
 
 XFile::XFile(KernelState* kernel_state, rex::filesystem::File* file, bool synchronous)
@@ -264,7 +270,7 @@ X_STATUS XFile::ReadInternalLocked(uint32_t buffer_guest_address, uint32_t buffe
       // live in and (b) any read anywhere that returns that pattern, with the
       // requested offset, so it is visible whether the game asks for the same
       // thing repeatedly. Cheap range/byte checks; bounded output.
-      {
+      if (REXCVAR_GET(ps4_stream_read_probe) || !XSUCCEEDED(result)) {
         constexpr uint32_t kWindowLo = 0xCAD00000u, kWindowHi = 0xCAE00000u;
         static const uint8_t kPattern[8] = {0x2c, 0xcd, 0x72, 0x7b, 0xe3, 0xa0, 0xf2, 0x05};
         const bool in_window = buffer_guest_address < kWindowHi &&

@@ -15,6 +15,8 @@
 		</chunk_info>
 	</volume>
 	<files img_no="0">
+		<file targ_path="shader_cache_seed/gta4-native/545407f2/pipelines-v1-api00403167-1002-9920-drv06802063-60c293df9c38c9b890ffaae4bd56886b.bin" orig_path="shader_cache_seed/gta4-native/545407f2/pipelines-v1-api00403167-1002-9920-drv06802063-60c293df9c38c9b890ffaae4bd56886b.bin" />
+		<file targ_path="shader_cache_seed/gta4-native/545407f2/pipelines-v1-api00403167-1002-9920-drv06802063-60c293df9c38c9b890ffaae4bd56886b.bin.recipes" orig_path="shader_cache_seed/gta4-native/545407f2/pipelines-v1-api00403167-1002-9920-drv06802063-60c293df9c38c9b890ffaae4bd56886b.bin.recipes" />
 		<file targ_path="eboot.bin" orig_path="eboot.bin" />
 		<file targ_path="sce_sys/param.sfo" orig_path="sce_sys/param.sfo" />
 		<file targ_path="sce_sys/icon0.png" orig_path="sce_sys/icon0.png" />
@@ -44,6 +46,7 @@
 		<file targ_path="sce_module/libSceFios2.prx" orig_path="sce_module/libSceFios2.prx" />
 		</files>
 	<rootdir>
+		<dir targ_name="shader_cache_seed"><dir targ_name="gta4-native"><dir targ_name="545407f2"></dir></dir></dir>
 		<dir targ_name="Resources">
 			<dir targ_name="button_prompts">
 				<dir targ_name="ps3">

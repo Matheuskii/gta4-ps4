@@ -69,6 +69,7 @@ class Recorder {
   Recorder& operator=(Recorder&&) = delete;
 
   bool enabled() const noexcept;
+  bool recording() const noexcept;
 
   void Record(std::string_view operation, uint64_t object = 0,
               uint64_t submission = 0, uint64_t frame = 0,
@@ -89,6 +90,7 @@ class Recorder {
 // Enabled only when REX_GPU_FLIGHT_TRACE_PATH is present and nonempty. Record
 // performs no allocation, formatting, logging, or file I/O after initialization.
 bool IsEnabled();
+bool IsRecording();
 void Record(std::string_view operation, uint64_t object = 0,
             uint64_t submission = 0, uint64_t frame = 0,
             uint64_t value0 = 0, uint64_t value1 = 0, int32_t result = 0);

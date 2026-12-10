@@ -25,10 +25,36 @@ inline std::atomic<uint32_t> g_history_us[kHistory];
 // [ps5 port] Set while FSR 3 frame generation is chosen and the device can
 // run it; with it off (or unavailable) presentation is decoupled.
 inline std::atomic<bool> g_frame_generation_active{false};
+// [ps4 slim 18] False in variant B of the A/B test (ps4_ab_test): every test 18
+// rewrite then runs the old code. Each rewrite also has its own cvar.
+inline std::atomic<bool> g_ps4_t18{true};
+inline bool Ps4T18() { return g_ps4_t18.load(std::memory_order_relaxed); }
 // The guest's timed sleeps (KeDelayExecutionThread of 1 ms or more): how many,
 // and the time asked for against the time they took (PS4 audio line).
 inline std::atomic<uint64_t> g_guest_sleeps{0}, g_guest_sleep_requested_us{0},
     g_guest_sleep_actual_us{0};
+// [ps4 slim 17] The same per thread (host tid, as the profiler's), and when
+// this thread last woke from one (the wait trace: did the thread that
+// signalled the main thread just wake from a sleep, i.e. poll for work?).
+struct Ps4SleepSlot {
+  std::atomic<uint32_t> tid{0};
+  std::atomic<uint64_t> count{0}, asked_us{0}, took_us{0};
+};
+inline constexpr uint32_t kPs4SleepSlots = 64;
+inline Ps4SleepSlot g_ps4_sleep_slots[kPs4SleepSlots];
+inline thread_local int64_t t_ps4_last_wake_ns = 0;
+inline void NotePs4Sleep(uint32_t tid, uint64_t asked_us, uint64_t took_us) {
+  for (uint32_t i = 0; i < kPs4SleepSlots; ++i) {
+    Ps4SleepSlot& slot = g_ps4_sleep_slots[(tid + i) % kPs4SleepSlots];
+    uint32_t current = slot.tid.load(std::memory_order_relaxed);
+    if (current == 0 && slot.tid.compare_exchange_strong(current, tid)) current = tid;
+    if (current != tid) continue;
+    slot.count.fetch_add(1, std::memory_order_relaxed);
+    slot.asked_us.fetch_add(asked_us, std::memory_order_relaxed);
+    slot.took_us.fetch_add(took_us, std::memory_order_relaxed);
+    return;
+  }
+}
 
 inline int64_t NowNs() {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -168,7 +194,11 @@ inline std::atomic<bool> g_renderer_cpu_compare{false};
 // render thread picks the change up at its next frame.
 inline std::atomic<bool> g_lean_capture{true};
 inline std::atomic<bool> g_lean_capture_compare{false};
+#if defined(__ORBIS__)
+inline std::atomic<bool> g_capture_prefetch{false};
+#else
 inline std::atomic<bool> g_capture_prefetch{true};
+#endif
 // The layout the Renderer Threads setting asks for at start.
 inline uint64_t RendererCpuMaskFor(std::string_view setting) {
   if (setting == "any") return 0;
@@ -196,6 +226,23 @@ inline void FollowRendererCpuMask(uint64_t& applied, RendererRole role) {
   applied = mask;
   scePthreadSetaffinity(pthread_self(), RendererRoleMask(mask, role));
 }
+#elif defined(__ORBIS__)
+extern "C" int32_t rex_orbis_pthread_setaffinity(pthread_t, uint64_t)
+    asm("scePthreadSetaffinity");
+extern "C" int32_t rex_orbis_pthread_getaffinity(pthread_t, uint64_t*)
+    asm("scePthreadGetaffinity");
+inline void NoteCpu(std::atomic<uint32_t>&) {}
+inline void KeepRendererThreadOnItsCpus() {
+  uint64_t process_mask = 0;
+  rex_orbis_pthread_getaffinity(pthread_self(), &process_mask);
+  process_mask &= 0x7Fu;
+  if (!process_mask) process_mask = 0x3Fu;
+  // Keep background retirement off the dedicated audio core (core 5) when
+  // available so command recycling never preempts the 5.3 ms audio mixer.
+  const uint64_t non_audio = process_mask & ~(uint64_t{1} << 5);
+  if (non_audio) rex_orbis_pthread_setaffinity(pthread_self(), non_audio);
+}
+inline void FollowRendererCpuMask(uint64_t&, RendererRole) {}
 #else
 inline void NoteCpu(std::atomic<uint32_t>&) {}
 inline void KeepRendererThreadOnItsCpus() {}

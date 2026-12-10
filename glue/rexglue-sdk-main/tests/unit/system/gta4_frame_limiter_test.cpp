@@ -75,3 +75,14 @@ TEST_CASE("Every selectable GTA IV cap constrains producer cadence") {
     REQUIRE(state.next_deadline_ns == origin + 10'000'000'000);
   }
 }
+
+TEST_CASE("PS4 stability deadline never catches up after a late frame") {
+  constexpr int64_t period = 1'001'000'000LL / 20;
+  int64_t now = 1'000'000'000;
+  int64_t deadline = frame_limiter::StableNextDeadline(now, period);
+  for (int64_t delay : {0LL, 1'000'000LL, 18'000'000LL, 500'000'000LL}) {
+    now = deadline + delay;
+    deadline = frame_limiter::StableNextDeadline(now, period);
+    REQUIRE(deadline - now == period);
+  }
+}

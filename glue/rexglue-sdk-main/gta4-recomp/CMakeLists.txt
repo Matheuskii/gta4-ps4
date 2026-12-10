@@ -33,6 +33,7 @@ set(GTA4_APP_SOURCES
     src/gta4_motion_vehicle_hooks.cpp
     src/gta4_audio_lifetime_trace.cpp
     src/gta4_audio_ramped_mix.cpp
+    src/gta4_audio_dsp_hooks.cpp
     src/gta4_lzx_hooks.cpp
     src/gta4_multiplayer_64_hooks.cpp
     src/gta4_online_hooks.cpp
@@ -458,8 +459,59 @@ elseif(PS4)
         src/android/android_frame_wait_hook.cpp
         ${GENERATED_SOURCES}
     )
+    set(PS4_GUEST_PGO_PROFILE "" CACHE FILEPATH "Matching LLVM instrumentation profile for selected guest units")
+    set(PS4_GUEST_PGO_UNITS "" CACHE STRING "Semicolon-separated guest unit numbers for PGO")
+    if(PS4_GUEST_PGO_PROFILE)
+        if(NOT EXISTS "${PS4_GUEST_PGO_PROFILE}" OR NOT PS4_GUEST_PGO_UNITS)
+            message(FATAL_ERROR "PS4 PGO requires an existing profile and explicit guest units")
+        endif()
+        foreach(unit IN LISTS PS4_GUEST_PGO_UNITS)
+            if(NOT unit MATCHES "^[0-9]+$" OR NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/gta4_recomp.${unit}.cpp")
+                message(FATAL_ERROR "Unknown PGO guest unit: ${unit}")
+            endif()
+            set_property(SOURCE generated/gta4_recomp.${unit}.cpp APPEND PROPERTY COMPILE_OPTIONS
+                "-fprofile-use=${PS4_GUEST_PGO_PROFILE}" "-Werror=profile-instr-out-of-date")
+            set_property(SOURCE generated/gta4_recomp.${unit}.cpp APPEND PROPERTY OBJECT_DEPENDS "${PS4_GUEST_PGO_PROFILE}")
+        endforeach()
+    endif()
+    option(PS4_GUEST_ORDER "Order selected frequently executed guest functions" ON)
+    set(PS4_GUEST_SIZE_UNITS "" CACHE STRING "Semicolon-separated guest unit numbers to compile with -Os")
+    set(PS4_GUEST_THINLTO_UNITS "" CACHE STRING "Semicolon-separated guest unit numbers for ThinLTO")
+    if(PS4_GUEST_ORDER)
+        foreach(unit IN ITEMS 3 5 13 62 66 70 73 74)
+            set_property(SOURCE generated/gta4_recomp.${unit}.cpp APPEND PROPERTY COMPILE_OPTIONS -ffunction-sections)
+        endforeach()
+        set(order_file "${CMAKE_CURRENT_LIST_DIR}/../../../ps4/configs/slim/guest-order.txt")
+        target_link_options(gta4 PRIVATE "LINKER:--symbol-ordering-file=${order_file}")
+        set_property(TARGET gta4 APPEND PROPERTY LINK_DEPENDS "${order_file}")
+    endif()
+    foreach(unit IN LISTS PS4_GUEST_SIZE_UNITS PS4_GUEST_THINLTO_UNITS)
+        if(NOT unit MATCHES "^[0-9]+$" OR NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/gta4_recomp.${unit}.cpp")
+            message(FATAL_ERROR "Unknown PS4 guest unit: ${unit}")
+        endif()
+    endforeach()
+    foreach(unit IN LISTS PS4_GUEST_SIZE_UNITS)
+        set_property(SOURCE generated/gta4_recomp.${unit}.cpp APPEND PROPERTY COMPILE_OPTIONS -Os)
+    endforeach()
+    foreach(unit IN LISTS PS4_GUEST_THINLTO_UNITS)
+        set_property(SOURCE generated/gta4_recomp.${unit}.cpp APPEND PROPERTY COMPILE_OPTIONS -flto=thin)
+    endforeach()
+    if(PS4_GUEST_THINLTO_UNITS)
+        target_link_options(gta4 PRIVATE -flto=thin "LINKER:--thinlto-jobs=2")
+    endif()
     set_property(SOURCE generated/gta4_register.cpp APPEND PROPERTY COMPILE_OPTIONS
         "$<$<CONFIG:Release,RelWithDebInfo>:-O0>")
+    # The recompiled game's own files: mfmsr/mtmsrd without a hardware fence
+    # (generated/gta4_init.h), matching PS5 x86-64 TSO memory ordering.
+    target_sources(gta4 PRIVATE src/gta4_audio_reverb.cpp src/gta4_audio_biquad.cpp src/gta4_ps4_crt.cpp)
+    set_property(SOURCE src/gta4_audio_reverb.cpp src/gta4_audio_biquad.cpp
+        APPEND PROPERTY COMPILE_OPTIONS -ffp-contract=off)
+    set(GTA4_PS4_GUEST_SOURCES ${GENERATED_SOURCES})
+    list(FILTER GTA4_PS4_GUEST_SOURCES INCLUDE REGEX "gta4_recomp\\.[0-9]+\\.cpp$")
+    set_property(SOURCE ${GTA4_PS4_GUEST_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS REX_PS5_GUEST_CODE=1)
+    set_property(SOURCE src/gta4_audio_ramped_mix.cpp src/gta4_audio_dsp_hooks.cpp
+        APPEND PROPERTY COMPILE_OPTIONS
+        "$<$<CXX_COMPILER_ID:Clang,AppleClang>:-ffp-model=precise;-ffp-contract=off>")
     target_include_directories(gta4 PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}/generated
@@ -473,8 +525,10 @@ elseif(PS4)
         "${CMAKE_CURRENT_SOURCE_DIR}/../src")
     set_source_files_properties(src/gta4_sony_feedback.cpp src/gta4_sony_event_hooks.cpp
         PROPERTIES COMPILE_DEFINITIONS GTA4_SONY_PRIMARY_PLAYER_ALIAS)
+    # Note: PS4 Jaguar (btver2) has no hardware FMA3, so REX_FUSED_VMADDFP is
+    # intentionally omitted here to emit native SSE mulps+addps instead of
+    # SIMDe's 4-lane scalar fallback under -ffp-model=strict.
     target_compile_definitions(gta4 PRIVATE
-        REX_FUSED_VMADDFP=1
         GTA4_RECOMP_ASSET_XEX="/app0/assets/default_v8.xex"
         GTA4_BUTTON_PROMPT_ASSET_ROOT="/app0/Resources/button_prompts"
         GTA4_RPF_AES_KEY_SOURCE="/app0/Resources/aes_key.bin"
@@ -505,7 +559,7 @@ elseif(PS4)
         "LINKER:--wrap=_ZdlPvmSt11align_val_t,--wrap=_ZdaPvmSt11align_val_t"
         "LINKER:--wrap=_ZdlPvSt11align_val_tRKSt9nothrow_t,--wrap=_ZdaPvSt11align_val_tRKSt9nothrow_t"
         # LXXXIII: and the C allocator, whose refusals aborted the driver.
-        "LINKER:--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free"
+        "LINKER:--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=__wait"
         "LINKER:--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=malloc_usable_size")
     rexglue_configure_target(gta4)
     if(COMMAND ps4_create_eboot)

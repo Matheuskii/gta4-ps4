@@ -1,0 +1,240 @@
+--- a/src/amd/common/ac_orbis_drm.c
++++ b/src/amd/common/ac_orbis_drm.c
+@@ -885,29 +885,45 @@
+ static simple_mtx_t orbis_map_lock = SIMPLE_MTX_INITIALIZER;
+ static struct orbis_live_map *orbis_live_map;
+ static unsigned ORBIS_LIVE_MAPS;
+-
+-/* Called with orbis_map_lock held. Returns a free slot index, growing the table if there is none,
+- * or ORBIS_LIVE_MAPS if it cannot grow - the caller then reports going blind, as before. */
+-static unsigned
+-orbis_live_map_slot(void)
+-{
+-   for (unsigned i = 0; i < ORBIS_LIVE_MAPS; ++i)
+-      if (orbis_live_map[i].addr == 0)
+-         return i;
+-
++static unsigned orbis_live_count;
++static uint64_t orbis_live_scans, orbis_live_checks, orbis_live_duplicates;
++
++/* BEGIN dense live-map helpers. Only called under orbis_map_lock. */
++static bool
++orbis_live_reserve(void)
++{
++   if (orbis_live_count < ORBIS_LIVE_MAPS) return true;
++   if (ORBIS_LIVE_MAPS >= UINT_MAX / 2) return false;
+    const unsigned want = ORBIS_LIVE_MAPS ? ORBIS_LIVE_MAPS * 2 : ORBIS_LIVE_MAPS_INITIAL;
++   if ((size_t)want > SIZE_MAX / sizeof(*orbis_live_map)) return false;
+    struct orbis_live_map *grown = realloc(orbis_live_map, (size_t)want * sizeof(*grown));
+-   if (grown == NULL)
+-      return ORBIS_LIVE_MAPS;
+-
+-   memset(&grown[ORBIS_LIVE_MAPS], 0, (size_t)(want - ORBIS_LIVE_MAPS) * sizeof(*grown));
+-   mesa_logi("orbis-drm: live-mapping table grown %u -> %u entries", ORBIS_LIVE_MAPS, want);
+-
+-   const unsigned slot = ORBIS_LIVE_MAPS;
++   if (!grown) return false;
+    orbis_live_map = grown;
+    ORBIS_LIVE_MAPS = want;
+-   return slot;
+-}
++   return true;
++}
++
++static bool
++orbis_live_append(uint64_t addr, uint64_t end, uint32_t handle)
++{
++   if (!orbis_live_reserve()) return false;
++   orbis_live_map[orbis_live_count++] = (struct orbis_live_map){addr, end, handle};
++   return true;
++}
++
++static void
++orbis_live_remove_overlaps(uint64_t addr, uint64_t end)
++{
++   // Preserve the original overlap-removal rule; entries have no external
++   // indices or pointers. No hole and no scan beyond the active count.
++   for (unsigned i = 0; i < orbis_live_count;) {
++      if (orbis_live_map[i].addr < end && addr < orbis_live_map[i].end)
++         orbis_live_map[i] = orbis_live_map[--orbis_live_count];
++      else
++         ++i;
++   }
++}
++/* END dense live-map helpers */
+ 
+ /* ⚠ IS THIS ADDRESS ONE THIS PROCESS MAPPED? The question the hung-stream dump could not answer.
+  *
+@@ -930,9 +946,7 @@
+ {
+    bool found = false;
+    simple_mtx_lock(&orbis_map_lock);
+-   for (unsigned i = 0; i < ORBIS_LIVE_MAPS && !found; ++i) {
+-      if (orbis_live_map[i].addr == 0)
+-         continue;
++   for (unsigned i = 0; i < orbis_live_count && !found; ++i) {
+       if (addr >= orbis_live_map[i].addr && addr < orbis_live_map[i].end) {
+          *lo = orbis_live_map[i].addr;
+          *hi = orbis_live_map[i].end;
+@@ -949,9 +963,7 @@
+ {
+    bool found = false;
+    simple_mtx_lock(&orbis_map_lock);
+-   for (unsigned i = 0; i < ORBIS_LIVE_MAPS && !found; ++i) {
+-      if (orbis_live_map[i].addr == 0)
+-         continue;
++   for (unsigned i = 0; i < orbis_live_count && !found; ++i) {
+       if (addr >= orbis_live_map[i].addr && addr + size <= orbis_live_map[i].end)
+          found = true;
+    }
+@@ -7670,12 +7682,10 @@
+    const uint64_t bytes = ((addr + size + page - 1) & ~(page - 1)) - start;
+    const int32_t  err = sceKernelMprotect((const void *)(uintptr_t)start, (size_t)bytes, ORBIS_PROT_NONE);
+    if (err != 0) {
+-      static unsigned said;
+-      if (orbis_budget(&said, 8)) {
+-         mesa_logw("orbis-drm: taking access away from 0x%" PRIx64 "..0x%" PRIx64 " failed: 0x%08x - that range stays "
+-                   "writable, so a stale access to it will be silent",
+-                   start, start + bytes, (unsigned)err);
+-      }
++      mesa_loge("orbis-drm: taking access away from 0x%" PRIx64 "..0x%" PRIx64
++                " failed: 0x%08x; refusing unsafe reuse",
++                start, start + bytes, (unsigned)err);
++      abort();
+    }
+ #else
+    (void)addr;
+@@ -8147,10 +8157,6 @@
+    case AMDGPU_VA_OP_MAP: {
+       struct orbis_bo *obo = orbis_bo_from_handle(bo_handle);
+ 
+-      /* Give the rights back before anything can touch the range. Wider than the revoke on purpose: a page
+-       * this buffer shares with a neighbour may have been revoked when that neighbour died. */
+-      orbis_protect_range(addr, size, true);
+-
+       if (!obo) {
+          mesa_loge("orbis-drm: VA map of unknown BO handle %u", bo_handle);
+          return -EINVAL;
+@@ -8161,13 +8167,16 @@
+        * OUT_OF_DEVICE_MEMORY with nothing in the log between the VA allocation and the failure. */
+       const uint64_t page = orbis_page_size();
+       const uint64_t owned = (obo->size + page - 1) & ~(page - 1);
+-      if (offset + size > owned) {
++      if (!size || addr < orbis_va_base || addr > orbis_va_end ||
++          size > orbis_va_end - addr || offset > owned || size > owned - offset) {
+          mesa_loge("orbis-drm: VA map past the BO: offset %" PRIu64 " + %" PRIu64 " > %" PRIu64
+                    " (size %" PRIu64 ", page %" PRIu64 ")",
+                    offset, size, owned, obo->size, page);
+          return -EINVAL;
+       }
+ 
++      // Only a validated mapping may restore permissions.
++      orbis_protect_range(addr, size, true);
+       int r = orbis_backing_map(obo, offset, size, addr, gpu_read_only);
+       if (r)
+          return r;
+@@ -8177,13 +8186,10 @@
+       {
+          simple_mtx_lock(&orbis_map_lock);
+          ORBIS_MAP_STEP("map: scanning the live table for overlaps");
+-         unsigned slot = ORBIS_LIVE_MAPS;
+-         for (unsigned i = 0; i < ORBIS_LIVE_MAPS; ++i) {
+-            if (orbis_live_map[i].addr == 0) {
+-               if (slot == ORBIS_LIVE_MAPS)
+-                  slot = i;
+-               continue;
+-            }
++         bool duplicate = false;
++         ++orbis_live_checks;
++         orbis_live_scans += orbis_live_count;
++         for (unsigned i = 0; i < orbis_live_count; ++i) {
+             if (addr < orbis_live_map[i].end && orbis_live_map[i].addr < addr + size) {
+                /* ⚠ THE SAME BO AT THE SAME RANGE IS NOT TWO BUFFERS SHARING MEMORY, and the first version of this
+                 * check reported eight of them as if it were. It is either RADV mapping a BO twice, or - far more
+@@ -8194,6 +8200,8 @@
+                 * then on, which is worse than a false positive and reads the same as a clean run. */
+                if (orbis_live_map[i].handle == bo_handle && orbis_live_map[i].addr == addr &&
+                    orbis_live_map[i].end == addr + size) {
++                  duplicate = true;
++                  ++orbis_live_duplicates;
+                   static unsigned resaid;
+                   if (orbis_budget(&resaid, 4)) {
+                      mesa_logw("orbis-drm: BO %u is mapped AGAIN at the same 0x%" PRIx64 "..0x%" PRIx64
+@@ -8251,25 +8259,17 @@
+             }
+          }
+ 
+-         /* ⚠ THE SEARCH ABOVE WALKS THE WHOLE TABLE FOR OVERLAPS, so it also finds a free slot on
+-          * the way; only when it finds none does the table need to grow, and growing must happen
+-          * after the walk rather than during it. */
+-         ORBIS_MAP_STEP("map: growing the live table");
+-         if (slot == ORBIS_LIVE_MAPS)
+-            slot = orbis_live_map_slot();
+-
+-         if (slot < ORBIS_LIVE_MAPS) {
+-            orbis_live_map[slot].addr = addr;
+-            orbis_live_map[slot].end = addr + size;
+-            orbis_live_map[slot].handle = bo_handle;
+-         } else {
+-            static unsigned said;
+-            if (orbis_budget(&said, 1)) {
+-               mesa_logw("orbis-drm: the live-mapping table is full at %u entries - overlaps are no longer being "
+-                         "checked, which is a silence rather than a clean bill of health",
+-                         (unsigned)ORBIS_LIVE_MAPS);
+-            }
++         ORBIS_MAP_STEP("map: append to dense live table");
++         if (!duplicate && !orbis_live_append(addr, addr + size, bo_handle)) {
++            // Never silently disable the overlap checker after host OOM.
++            mesa_loge("orbis-drm: live-map tracking allocation failed; refusing unsafe continuation");
++            abort();
+          }
++         if (orbis_live_checks % 4096 == 0)
++            mesa_logi("orbis-drm: live-map active=%u capacity=%u checks=%" PRIu64
++                      " scanned=%" PRIu64 " duplicates=%" PRIu64,
++                      orbis_live_count, ORBIS_LIVE_MAPS, orbis_live_checks,
++                      orbis_live_scans, orbis_live_duplicates);
+          ORBIS_MAP_STEP("(idle)");
+          simple_mtx_unlock(&orbis_map_lock);
+       }
+@@ -8397,16 +8397,14 @@
+        * the same length it mapped with, and an exact-match rule leaves entries behind forever - which silently
+        * turns the overlap check off. */
+       ORBIS_MAP_STEP("unmap: clearing live entries the range covers");
+-      for (unsigned i = 0; i < ORBIS_LIVE_MAPS; ++i)
+-         if (orbis_live_map[i].addr != 0 && orbis_live_map[i].addr < addr + size &&
+-             addr < orbis_live_map[i].end)
+-            orbis_live_map[i].addr = 0;
++      orbis_live_remove_overlaps(addr, addr + size);
+       ORBIS_MAP_STEP("(idle)");
+       simple_mtx_unlock(&orbis_map_lock);
+ 
+       /* After the tables are updated and the lock is dropped: a kernel call under orbis_map_lock is a stall
+        * every other thread pays for, and nothing here needs the tables to stay still. */
+-      orbis_protect_range(addr, size, false);
++      if (!orbis_arena_unmapped)
++         orbis_protect_range(addr, size, false);
+ 
+       /* ⚠ THE GARLIC CHUNK IS PARKED HERE, NOT RESTORED HERE, and it used to be restored right at
+        * the top of this case. That was a synchronous sceKernelMapDirectMemory(MAP_FIXED) plus a
+@@ -8948,9 +8946,7 @@
+ {
+    unsigned n = 0;
+    simple_mtx_lock(&orbis_map_lock);
+-   for (unsigned i = 0; i < ORBIS_LIVE_MAPS && n < max; ++i) {
+-      if (orbis_live_map[i].addr == 0)
+-         continue;
++   for (unsigned i = 0; i < orbis_live_count && n < max; ++i) {
+       addrs[n] = orbis_live_map[i].addr;
+       ends[n] = orbis_live_map[i].end;
+       ++n;
+@@ -8987,9 +8983,7 @@
+ {
+    bool live = false;
+    simple_mtx_lock(&orbis_map_lock);
+-   for (unsigned i = 0; i < ORBIS_LIVE_MAPS; ++i) {
+-      if (orbis_live_map[i].addr == 0)
+-         continue;
++   for (unsigned i = 0; i < orbis_live_count; ++i) {
+       if (va >= orbis_live_map[i].addr && va + size <= orbis_live_map[i].end) {
+          live = true;
+          break;

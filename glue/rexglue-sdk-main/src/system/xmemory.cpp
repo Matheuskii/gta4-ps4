@@ -1089,6 +1089,10 @@ bool Memory::AccessViolationCallback(rex::thread::global_lock_t global_lock_lock
       size_t host_page_size = rex::memory::page_size();
       uintptr_t page_base =
           reinterpret_cast<uintptr_t>(host_address) & ~(uintptr_t(host_page_size - 1));
+    #if REX_PLATFORM_PS4
+      bool report_stale_warning = false;
+      uint64_t stale_recovery_count = 0;
+    #endif
       if (rex::memory::Protect(reinterpret_cast<void*>(page_base), host_page_size,
                                rex::memory::PageAccess::kReadWrite, nullptr)) {
 #if REX_PLATFORM_PS4
@@ -1108,8 +1112,11 @@ bool Memory::AccessViolationCallback(rex::thread::global_lock_t global_lock_lock
           const uint64_t n = repeats.fetch_add(1, std::memory_order_relaxed);
           const bool is_new =
               last_address.exchange(virtual_address, std::memory_order_relaxed) != virtual_address;
-          if ((is_new && new_reports.fetch_add(1, std::memory_order_relaxed) < 64) ||
-              (n & 0x1FFFFu) == 0) {
+            report_stale_warning =
+              (is_new && new_reports.fetch_add(1, std::memory_order_relaxed) < 64) ||
+              (n & 0x1FFFFu) == 0;
+            stale_recovery_count = n + 1;
+            if (report_stale_warning) {
             uint32_t tid = 0, lr = 0, lr1 = 0, lr2 = 0, lr3 = 0;
             auto* t = rex::system::XThread::GetCurrentThread();
             if (t) tid = t->thread_id();
@@ -1146,10 +1153,20 @@ bool Memory::AccessViolationCallback(rex::thread::global_lock_t global_lock_lock
           }
         }
 #endif
+      #if REX_PLATFORM_PS4
+        if (report_stale_warning) {
+          REXSYS_WARN(
+              "Recovered stale physical page protection for guest {:08X} (host {:016X}, "
+              "guest_protect {:08X}, total recoveries {})",
+              virtual_address, static_cast<uint64_t>(page_base), guest_protect,
+              stale_recovery_count);
+        }
+      #else
         REXSYS_WARN(
             "Recovered stale physical page protection for guest {:08X} (host {:016X}, "
             "guest_protect {:08X})",
             virtual_address, static_cast<uint64_t>(page_base), guest_protect);
+      #endif
         return true;
       }
     }

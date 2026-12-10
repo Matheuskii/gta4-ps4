@@ -3,6 +3,12 @@
 #include <cstdio>
 
 #include "gta4_init.h"
+
+#if REX_PLATFORM_PS4
+#include <rex/cvar.h>
+REXCVAR_DECLARE(bool, ps4_mixer_helpers);
+#endif
+
 #include "gta4_ps4_crash_trace.h"
 void GTA4_Ps4GuestCodePageWriteContextTrace(uint32_t address,
 										const PPCContext& ctx,
@@ -71240,6 +71246,11 @@ loc_82190FE4:
 	// li r30,16
 	r30.s64 = 16;
 loc_8219100C:
+#if REX_PLATFORM_PS4
+	if (r30.u32 == 0x10 && REXCVAR_GET(ps4_mixer_helpers)) {
+		r30.u32 |= 0x06;
+	}
+#endif
 	// clrlwi r6,r30,24
 	ctx.r6.u64 = r30.u32 & 0xFF;
 	// li r11,0

@@ -1,0 +1,690 @@
+--- a/src/amd/common/ac_orbis_drm.c
++++ b/src/amd/common/ac_orbis_drm.c
+@@ -620,10 +620,239 @@
+     * kernel's reference, kept the only way this arm can keep one. */
+    bool     retired;
+    uint64_t retire_seq;
++   struct amdgpu_va *prev, *left, *right, *retire_next;
++   uint64_t priority, gap_after, max_gap;
+ };
+ 
+ static simple_mtx_t orbis_va_lock = SIMPLE_MTX_INITIALIZER;
+-static struct amdgpu_va *orbis_va_list;
++static struct amdgpu_va *orbis_va_list, *orbis_va_tree, *orbis_va_retired;
++static uint64_t orbis_va_used_bytes, orbis_va_ranges, orbis_va_retired_count;
++static uint64_t orbis_va_search_steps, orbis_va_alloc_calls;
++
++/* BEGIN indexed VA helpers: pure bookkeeping, exercised by host tests. */
++static uint64_t
++orbis_va_max_gap(const struct amdgpu_va *n)
++{
++   return n ? n->max_gap : 0;
++}
++
++static void
++orbis_va_update(struct amdgpu_va *n)
++{
++   if (n)
++      n->max_gap = MAX2(n->gap_after, MAX2(orbis_va_max_gap(n->left), orbis_va_max_gap(n->right)));
++}
++
++static uint64_t
++orbis_va_priority(uint64_t x)
++{
++   x = (x ^ (x >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
++   x = (x ^ (x >> 27)) * UINT64_C(0x94d049bb133111eb);
++   return x ^ (x >> 31);
++}
++
++static struct amdgpu_va *
++orbis_va_rotate_right(struct amdgpu_va *n)
++{
++   struct amdgpu_va *l = n->left;
++   n->left = l->right;
++   l->right = n;
++   orbis_va_update(n);
++   orbis_va_update(l);
++   return l;
++}
++
++static struct amdgpu_va *
++orbis_va_rotate_left(struct amdgpu_va *n)
++{
++   struct amdgpu_va *r = n->right;
++   n->right = r->left;
++   r->left = n;
++   orbis_va_update(n);
++   orbis_va_update(r);
++   return r;
++}
++
++static struct amdgpu_va *
++orbis_va_tree_insert(struct amdgpu_va *n, struct amdgpu_va *v)
++{
++   if (!n)
++      return v;
++   if (v->base < n->base) {
++      n->left = orbis_va_tree_insert(n->left, v);
++      if (n->left->priority < n->priority)
++         n = orbis_va_rotate_right(n);
++   } else {
++      n->right = orbis_va_tree_insert(n->right, v);
++      if (n->right->priority < n->priority)
++         n = orbis_va_rotate_left(n);
++   }
++   orbis_va_update(n);
++   return n;
++}
++
++static struct amdgpu_va *
++orbis_va_tree_merge(struct amdgpu_va *l, struct amdgpu_va *r)
++{
++   if (!l) return r;
++   if (!r) return l;
++   if (l->priority < r->priority) {
++      l->right = orbis_va_tree_merge(l->right, r);
++      orbis_va_update(l);
++      return l;
++   }
++   r->left = orbis_va_tree_merge(l, r->left);
++   orbis_va_update(r);
++   return r;
++}
++
++static struct amdgpu_va *
++orbis_va_tree_remove(struct amdgpu_va *n, uint64_t base)
++{
++   if (!n) return NULL;
++   if (base == n->base)
++      return orbis_va_tree_merge(n->left, n->right);
++   if (base < n->base)
++      n->left = orbis_va_tree_remove(n->left, base);
++   else
++      n->right = orbis_va_tree_remove(n->right, base);
++   orbis_va_update(n);
++   return n;
++}
++
++static void
++orbis_va_tree_refresh(struct amdgpu_va *n, uint64_t base)
++{
++   if (!n) return;
++   if (base < n->base) orbis_va_tree_refresh(n->left, base);
++   else if (base > n->base) orbis_va_tree_refresh(n->right, base);
++   orbis_va_update(n);
++}
++
++static struct amdgpu_va *
++orbis_va_predecessor(uint64_t base)
++{
++   struct amdgpu_va *n = orbis_va_tree, *prev = NULL;
++   while (n) {
++      if (n->base <= base) {
++         prev = n;
++         n = n->right;
++      } else {
++         n = n->left;
++      }
++   }
++   return prev;
++}
++
++static uint64_t
++orbis_va_gap_after(const struct amdgpu_va *v)
++{
++   const uint64_t end = v->base + v->size;
++   const uint64_t next = v->next ? v->next->base : orbis_va_end;
++   return next >= end ? next - end : 0;
++}
++
++static void
++orbis_va_insert_after(struct amdgpu_va *prev, struct amdgpu_va *v)
++{
++   v->prev = prev;
++   v->next = prev ? prev->next : orbis_va_list;
++   if (v->next) v->next->prev = v;
++   if (prev) prev->next = v;
++   else orbis_va_list = v;
++   v->priority = orbis_va_priority(v->base);
++   v->max_gap = v->gap_after = orbis_va_gap_after(v);
++   orbis_va_tree = orbis_va_tree_insert(orbis_va_tree, v);
++   if (prev) {
++      prev->gap_after = orbis_va_gap_after(prev);
++      orbis_va_tree_refresh(orbis_va_tree, prev->base);
++   }
++   orbis_va_used_bytes += v->size;
++   ++orbis_va_ranges;
++}
++
++static bool
++orbis_va_remove(struct amdgpu_va *v)
++{
++   if (orbis_va_predecessor(v->base) != v)
++      return false;
++   struct amdgpu_va *prev = v->prev;
++   if (prev) prev->next = v->next;
++   else orbis_va_list = v->next;
++   if (v->next) v->next->prev = prev;
++   orbis_va_tree = orbis_va_tree_remove(orbis_va_tree, v->base);
++   if (prev) {
++      prev->gap_after = orbis_va_gap_after(prev);
++      orbis_va_tree_refresh(orbis_va_tree, prev->base);
++   }
++   orbis_va_used_bytes -= v->size;
++   --orbis_va_ranges;
++   return true;
++}
++
++static bool
++orbis_va_fits(uint64_t lower, uint64_t upper, uint64_t size, uint64_t align,
++              uint64_t *candidate)
++{
++   if (lower > UINT64_MAX - (align - 1)) return false;
++   const uint64_t at = (lower + align - 1) & ~(align - 1);
++   if (at > upper || size > upper - at) return false;
++   *candidate = at;
++   return true;
++}
++
++static bool
++orbis_va_find_tree(struct amdgpu_va *n, uint64_t lower, uint64_t limit,
++                   uint64_t size, uint64_t align, uint64_t *candidate,
++                   struct amdgpu_va **prev)
++{
++   if (!n || n->max_gap < size) return false;
++   ++orbis_va_search_steps;
++   if (orbis_va_find_tree(n->left, lower, limit, size, align, candidate, prev))
++      return true;
++   if (n->gap_after >= size &&
++       orbis_va_fits(MAX2(lower, n->base + n->size),
++                     MIN2(limit, n->next ? n->next->base : orbis_va_end),
++                     size, align, candidate)) {
++      *prev = n;
++      return true;
++   }
++   return orbis_va_find_tree(n->right, lower, limit, size, align, candidate, prev);
++}
++
++static bool
++orbis_va_find_linear(uint64_t lower, uint64_t limit, uint64_t size, uint64_t align,
++                     uint64_t *candidate, struct amdgpu_va **prev)
++{
++   *prev = NULL;
++   uint64_t start = orbis_va_base;
++   for (struct amdgpu_va *v = orbis_va_list; v; v = v->next) {
++      if (orbis_va_fits(MAX2(lower, start), MIN2(limit, v->base), size, align, candidate))
++         return true;
++      start = v->base + v->size;
++      *prev = v;
++   }
++   return orbis_va_fits(MAX2(lower, start), limit, size, align, candidate);
++}
++
++static bool
++orbis_va_find(uint64_t lower, uint64_t limit, uint64_t size, uint64_t align,
++              uint64_t *candidate, struct amdgpu_va **prev)
++{
++   *prev = NULL;
++   if (orbis_va_fits(lower, MIN2(limit, orbis_va_list ? orbis_va_list->base : orbis_va_end),
++                     size, align, candidate))
++      return true;
++   return orbis_va_find_tree(orbis_va_tree, lower, limit, size, align, candidate, prev);
++}
++
++static uint64_t
++orbis_va_largest(void)
++{
++   const uint64_t first = (orbis_va_list ? orbis_va_list->base : orbis_va_end) - orbis_va_base;
++   return MAX2(first, orbis_va_max_gap(orbis_va_tree));
++}
++/* END indexed VA helpers */
+ 
+ /* ⚠ EVERY LIVE MAPPING, SO THAT TWO OF THEM CANNOT SHARE AN ADDRESS UNNOTICED.
+  *
+@@ -1171,7 +1400,9 @@
+    uint64_t garlic_addr;
+    uint64_t garlic_bytes;
+    int64_t  garlic_phys;
+-} orbis_retire_q[ORBIS_RETIRE_MAX];
++} orbis_retire_storage[ORBIS_RETIRE_MAX];
++static struct orbis_retire *orbis_retire_q = orbis_retire_storage;
++static unsigned orbis_retire_capacity = ORBIS_RETIRE_MAX;
+ static unsigned orbis_retire_head, orbis_retire_count;
+ /* ⚠ ONE LOCK FOR THE RING, AND IT USED TO HAVE THREE - WHICH IS THE SAME AS NONE.
+  *
+@@ -7189,10 +7420,11 @@
+    const off_t phys = (off_t)(orbis_arena_phys + (garlic_addr - orbis_arena_map_base));
+    const int32_t err = sceKernelMapDirectMemory(&at, garlic_bytes, ORBIS_GRAPHICS_PROT,
+                                                 ORBIS_MAP_FIXED, phys, orbis_page_size());
+-   if (err != 0)
+-      mesa_loge("orbis-drm: could not put the arena back at 0x%" PRIx64 " -> 0x%08x - that range is "
+-                "now a hole and the next BO to land there will fault",
++   if (err != 0) {
++      mesa_loge("orbis-drm: could not restore arena backing at 0x%" PRIx64 " -> 0x%08x; refusing unsafe reuse",
+                 garlic_addr, (unsigned)err);
++      abort();
++   }
+ 
+    sceKernelReleaseDirectMemory(garlic_phys, garlic_bytes);
+ }
+@@ -7362,7 +7594,7 @@
+ 
+          simple_mtx_lock(&orbis_retire_lock);
+          for (unsigned i = 0; i < orbis_retire_count; ++i) {
+-            struct orbis_retire *const r = &orbis_retire_q[(orbis_retire_head + i) % ORBIS_RETIRE_MAX];
++            struct orbis_retire *const r = &orbis_retire_q[(orbis_retire_head + i) % orbis_retire_capacity];
+             const bool hits_range = r->size != 0 && start < r->addr + r->size && r->addr < start + bytes;
+             const bool hits_chunk = r->garlic_bytes != 0 && start < r->garlic_addr + r->garlic_bytes &&
+                                     r->garlic_addr < start + bytes;
+@@ -7473,10 +7705,13 @@
+     * handed out, measured at drain time rather than at free time. That is cheap here rather than expensive, because
+     * the present path already waits for GPU idle every frame - so ranges retire about once per frame, which is as
+     * often as anything needs them back. */
++   simple_mtx_lock(&orbis_retire_lock);
+    const uint32_t label = *orbis_fence_label;
+    const uint32_t newest = (uint32_t)orbis_submit_seq_no;
+-   if ((int32_t)(label - newest) < 0)
+-      return; /* the GPU is still behind: nothing may be released yet */
++   if ((int32_t)(label - newest) < 0) {
++      simple_mtx_unlock(&orbis_retire_lock);
++      return;
++   }
+ 
+    /* ⚠ A "DRAIN ONLY WHEN THE FENCE MOVED" SKIP WENT HERE AND WAS REVERTED, and the reasoning that
+     * put it there is worth keeping so it is not reinvented.
+@@ -7496,20 +7731,8 @@
+     * below is the half that was safe: it changes how many syscalls cover a set of pages, never
+     * which pages end up protected. */
+ 
+-   /* Ranges whose owner is gone and whose last submission has retired: now they may be reused. Walked under the VA
+-    * lock, and the list is short - a Gothic boot keeps ~150 live ranges. */
+-   simple_mtx_lock(&orbis_va_lock);
+-   for (struct amdgpu_va **link = &orbis_va_list; *link;) {
+-      struct amdgpu_va *const va = *link;
+-      if (va->retired) { /* the GPU has caught up with everything, checked above */
+-         *link = va->next;
+-         free(va);
+-         continue;
+-      }
+-      link = &va->next;
+-   }
+-   simple_mtx_unlock(&orbis_va_lock);
+-
++   /* Keep every retired VA reserved while restoring backing and protection.
++    * The submit ticket cannot change under the retire lock. */
+    /* ⚠ ONE SYSCALL PER RANGE WAS THE OTHER HALF, and task #20 predicted it when the scheme was
+     * built: "cost: one syscall per freed range, on a path that runs often. Measure before
+     * shipping." It was never measured, and the CTS measured it the hard way.
+@@ -7520,13 +7743,11 @@
+     * worse. */
+    uint64_t run_addr = 0, run_end = 0;
+ 
+-   simple_mtx_lock(&orbis_retire_lock);
+    while (orbis_retire_count != 0) {
+       const struct orbis_retire *const r = &orbis_retire_q[orbis_retire_head];
+-      /* Every parked range was parked behind a submission no newer than the newest, and the newest has retired, so
+-       * the queue drains whole. The comparison stays as an assertion of that reasoning rather than as a filter. */
+-      if ((int32_t)(label - (uint32_t)r->seq) < 0)
+-         break;
++      /* All actual tickets have retired, including the case of a failed
++       * tentative submit whose ticket was rolled back. No new ticket can
++       * be issued until this drain finishes. */
+ 
+       /* ⚠ THE CHUNK GOES BACK BEFORE THE PROTECT, NOT AFTER, and the order is load-bearing: putting
+        * the arena's pages back is a fresh MAP_FIXED mapping with ORBIS_GRAPHICS_PROT, so it hands
+@@ -7554,12 +7775,26 @@
+          }
+       }
+ 
+-      orbis_retire_head = (orbis_retire_head + 1) % ORBIS_RETIRE_MAX;
++      orbis_retire_head = (orbis_retire_head + 1) % orbis_retire_capacity;
+       --orbis_retire_count;
+    }
+ 
+    if (run_end != 0)
+       orbis_protect_now(run_addr, run_end - run_addr);
++
++   // Only now publish fence-complete, restored ranges to the allocator.
++   simple_mtx_lock(&orbis_va_lock);
++   while (orbis_va_retired) {
++      struct amdgpu_va *v = orbis_va_retired;
++      orbis_va_retired = v->retire_next;
++      if (!orbis_va_remove(v)) {
++         mesa_loge("orbis-drm: retired VA index inconsistent");
++         abort();
++      }
++      --orbis_va_retired_count;
++      free(v);
++   }
++   simple_mtx_unlock(&orbis_va_lock);
+    simple_mtx_unlock(&orbis_retire_lock);
+ #endif
+ }
+@@ -7589,25 +7824,31 @@
+       /* Taken after the drain, not around it: orbis_retire_ranges takes this lock itself and
+        * simple_mtx is not recursive. */
+       simple_mtx_lock(&orbis_retire_lock);
+-      if (orbis_retire_count == ORBIS_RETIRE_MAX) {
+-         static unsigned said;
+-         if (orbis_budget(&said, 4)) {
+-            mesa_logw("orbis-drm: the retire queue is full at %u ranges - retiring the oldest EARLY, which is exactly "
+-                      "the use-after-free this queue exists to prevent. Raise ORBIS_RETIRE_MAX.",
+-                      (unsigned)ORBIS_RETIRE_MAX);
++      if (orbis_retire_count == orbis_retire_capacity) {
++         // Never retire live backing to make room. Grow only under the lock;
++         // if host memory fails, stop rather than corrupt GPU-owned memory.
++         if (orbis_retire_capacity >= (1u << 20)) {
++            mesa_loge("orbis-drm: retire queue capacity exhausted; refusing unsafe early retirement");
++            abort();
+          }
+-         const struct orbis_retire *const old_r = &orbis_retire_q[orbis_retire_head];
+-         /* Same order as the drain: the pages come back first, then the rights go away. */
+-         orbis_garlic_put_back(old_r->garlic_addr, old_r->garlic_bytes, (off_t)old_r->garlic_phys);
+-         if (old_r->size != 0)
+-            orbis_protect_now(old_r->addr, old_r->size);
+-         orbis_retire_head = (orbis_retire_head + 1) % ORBIS_RETIRE_MAX;
+-         --orbis_retire_count;
++         const unsigned cap = orbis_retire_capacity * 2;
++         struct orbis_retire *next = malloc((size_t)cap * sizeof(*next));
++         if (!next) {
++            mesa_loge("orbis-drm: retire queue allocation failed; refusing unsafe early retirement");
++            abort();
++         }
++         for (unsigned i = 0; i < orbis_retire_count; ++i)
++            next[i] = orbis_retire_q[(orbis_retire_head + i) % orbis_retire_capacity];
++         if (orbis_retire_q != orbis_retire_storage) free(orbis_retire_q);
++         orbis_retire_q = next;
++         orbis_retire_head = 0;
++         orbis_retire_capacity = cap;
++         mesa_logw("orbis-drm: retire queue grew safely to %u ranges", cap);
+       }
+       if (getenv("ORBIS_TRACE_PROT") != NULL)
+          mesa_logi("orbis-prot: PARK 0x%" PRIx64 "..0x%" PRIx64 " behind submit #%" PRIu64 " (label %u)", start,
+                    start + bytes, orbis_submit_seq_no, *orbis_fence_label);
+-      const unsigned slot = (orbis_retire_head + orbis_retire_count) % ORBIS_RETIRE_MAX;
++      const unsigned slot = (orbis_retire_head + orbis_retire_count) % orbis_retire_capacity;
+       orbis_retire_q[slot].addr = start;
+       orbis_retire_q[slot].size = bytes;
+       orbis_retire_q[slot].seq = orbis_submit_seq_no;
+@@ -8312,10 +8553,15 @@
+     const uint64_t hi_window_end = ((orbis_va_base >> 32) + 1) << 32;
+    const uint64_t limit = (flags & AMDGPU_VA_RANGE_32_BIT) ? MIN2(hi_window_end, orbis_va_end) : orbis_va_end;
+ 
++   const uint64_t gap = getenv("ORBIS_NO_VA_GAP") != NULL ? 0 : orbis_page_size();
++   if ((align & (align - 1)) || limit <= orbis_va_base ||
++       size > UINT64_MAX - gap || size + gap > limit - orbis_va_base)
++      return -ENOMEM;
++   const uint64_t reserved = size + gap;
+    struct amdgpu_va *va = calloc(1, sizeof(*va));
+    if (!va)
+       return -ENOMEM;
+-   va->size = size;
++   va->size = reserved;
+ 
+    simple_mtx_lock(&orbis_va_lock);
+ 
+@@ -8356,104 +8602,54 @@
+                    "out on a long run, which is the cost of the answer rather than a fault.");
+    }
+ 
+-   struct amdgpu_va **link = &orbis_va_list;
+-   uint64_t candidate = orbis_align_up(MAX2(va_base_required, orbis_va_base), align);
+-
+-   /* The high-water mark never applies to a replay address, which must be satisfied exactly or refused. */
+-   if (no_reuse && !va_base_required)
+-      candidate = orbis_align_up(MAX2(candidate, va_high_water), align);
+-
++   ++orbis_va_alloc_calls;
++   uint64_t candidate = 0;
++   struct amdgpu_va *prev = NULL;
++   bool found = false;
+    if (va_base_required) {
+-      /* A replay address (VK_KHR_buffer_device_address's capture/replay). It is satisfied EXACTLY or not at
+-       * all - moving it would make a captured trace address different memory than it captured. */
+-      if (va_base_required < orbis_va_base || va_base_required + size > limit ||
+-          (va_base_required & (align - 1))) {
+-         simple_mtx_unlock(&orbis_va_lock);
+-         free(va);
+-         return -EINVAL;
+-      }
+-      candidate = va_base_required;
+-   }
+-
+-   for (;;) {
+-      while (*link && (*link)->base + (*link)->size <= candidate)
+-         link = &(*link)->next;
+-
+-      const bool clash = *link && candidate + size > (*link)->base;
+-      if (!clash)
+-         break;
+-
+-      if (va_base_required) {
+-         /* The exact address is taken. */
+-         simple_mtx_unlock(&orbis_va_lock);
+-         free(va);
+-         return -EINVAL;
+-      }
+-      candidate = orbis_align_up((*link)->base + (*link)->size, align);
+-      link = &(*link)->next;
+-   }
+-
+-   if (candidate + size > limit) {
++      if (va_base_required >= orbis_va_base && va_base_required <= limit &&
++          reserved <= limit - va_base_required && !(va_base_required & (align - 1))) {
++         prev = orbis_va_predecessor(va_base_required);
++         const struct amdgpu_va *next = prev ? prev->next : orbis_va_list;
++         found = (!prev || prev->base + prev->size <= va_base_required) &&
++                 (!next || (next->base >= va_base_required && reserved <= next->base - va_base_required));
++         candidate = va_base_required;
++      }
++   } else {
++      const uint64_t lower = no_reuse ? MAX2(orbis_va_base, va_high_water) : orbis_va_base;
++      static int linear = -1, verify = -1;
++      if (linear < 0) linear = getenv("ORBIS_VA_LINEAR") != NULL;
++      if (verify < 0) verify = getenv("ORBIS_VA_VERIFY_INDEX") != NULL;
++      found = linear ? orbis_va_find_linear(lower, limit, reserved, align, &candidate, &prev) :
++                       orbis_va_find(lower, limit, reserved, align, &candidate, &prev);
++      if (verify && !linear) {
++         uint64_t ref = 0;
++         struct amdgpu_va *ref_prev = NULL;
++         const bool ref_found = orbis_va_find_linear(lower, limit, reserved, align, &ref, &ref_prev);
++         if (found != ref_found || (found && (ref != candidate || ref_prev != prev))) {
++            mesa_loge("orbis-drm: VA index disagrees with linear reference");
++            abort();
++         }
++      }
++   }
++   if (!found) {
++      const uint64_t used = orbis_va_used_bytes, largest = orbis_va_largest();
++      const uint64_t ranges = orbis_va_ranges, retired = orbis_va_retired_count;
+       simple_mtx_unlock(&orbis_va_lock);
+       free(va);
+-      mesa_loge("orbis-drm: out of %s VA for %" PRIu64 " bytes%s",
++      if (va_base_required) return -EINVAL;
++      mesa_loge("orbis-drm: out of %s VA for %" PRIu64 " bytes; reserved=%" PRIu64
++                " occupied=%" PRIu64 " largest=%" PRIu64 " ranges=%" PRIu64 " retired=%" PRIu64,
+                 (flags & AMDGPU_VA_RANGE_32_BIT) ? "32-bit" : "device", size,
+-                no_reuse ? " - with ORBIS_VA_NO_REUSE set, so this is the window being consumed rather than "
+-                           "fragmented, and everything measured before this line still stands"
+-                         : "");
++                reserved, used, largest, ranges, retired);
+       return -ENOMEM;
+    }
+-
+-   /* Raise the mark before the range is committed, so a failure above cannot leave it half-advanced. */
+-   if (no_reuse)
+-      va_high_water = candidate + size;
+-
+-   /* ⚠ A PAGE OF SLACK AFTER EVERY RANGE, BECAUSE RADV'S PAD PAGE CANNOT ALIAS HERE.
+-    *
+-    * RADEON_FLAG_VM_PAD_1PAGE makes RADV map offset 0 of a buffer A SECOND TIME, at the address just past the
+-    * buffer. It is an overrun absorber: a shader that reads or writes slightly past the end lands on a real page,
+-    * and on Linux that page IS page 0 of the same buffer, so the access is harmless to everything else.
+-    *
+-    * This arena is ONE flat mapping and cannot alias, so a write through that page does NOT come back to the
+-    * buffer - it lands on the arena bytes after it.
+-    *
+-    * ⚠ AND THAT IS NOT THE DEFECT I FIRST WROTE HERE. I claimed the overrun reaches the NEXT ALLOCATION; it does
+-    * not. radv_amdgpu_bo_va_size reserves `align64(bo_size, page) + page`, so the pad page's address is inside the
+-    * BO's OWN VA reservation and no other buffer can be there. The slack below is therefore belt-and-braces rather
+-    * than a fix, and it is kept only because it is one page against a 1 GiB arena and it makes the invariant
+-    * explicit instead of inherited from another file's arithmetic.
+-    *
+-    * Which is one mechanism for every symptom left in this hunt:
+-    *   - a descriptor pool with float data in it from element 1280 on: `46391d1c 44046408 45f31ab8 45f3647e`
+-    *     decodes as 11847.28, 529.56, 7779.34, 7788.56 - world coordinates, written past the end of whatever
+-    *     allocation sits before that pool
+-    *   - a float at dword 0 of a command stream, in the submissions right after the GPU-driven frame
+-    *   - and then scattered unmapped reads, because the GPU builds descriptors out of those floats
+-    *
+-    * So: never place two ranges adjacent. One page of slack means an overrun writes into nothing, exactly as the
+-    * pad page intends, and the cost is a page per allocation - 16 KiB against a 1 GiB arena, times the ~150
+-    * allocations a Gothic boot makes.
+-    *
+-    * THE GAP IS RESERVED, NOT MERELY SKIPPED: it is part of this range's recorded size, so the first-fit walk below
+-    * cannot hand it to anybody, and freeing this range returns the gap with it. */
+-   {
+-      const char *const off = getenv("ORBIS_NO_VA_GAP");
+-      const uint64_t    gap = off != NULL ? 0 : orbis_page_size();
+-      if (gap != 0 && candidate + size + gap <= limit) {
+-         va->size = size + gap;
+-         static unsigned said;
+-         if (orbis_budget(&said, 1)) {
+-            mesa_logi("orbis-drm: reserving one %" PRIu64 " KiB page of slack after every VA range - RADV's pad "
+-                      "page cannot alias in a flat arena, so without it an overrun writes into the next "
+-                      "allocation (ORBIS_NO_VA_GAP=1 disables it)",
+-                      gap / 1024);
+-         }
+-      }
+-   }
+-
++   if (no_reuse) va_high_water = candidate + reserved;
+    va->base = candidate;
+-   va->next = *link;
+-   *link = va;
++   orbis_va_insert_after(prev, va);
++   static unsigned index_said;
++   if (orbis_budget(&index_said, 1))
++      mesa_logi("orbis-drm: indexed first-fit with guard included; retirement published after protection");
+    simple_mtx_unlock(&orbis_va_lock);
+ 
+    *va_base_allocated = va->base;
+@@ -8528,10 +8724,21 @@
+     *
+     * One queue, one rule, two effects: no reuse and no access until the GPU has moved on. */
+    if (orbis_arena_unmapped) {
++      simple_mtx_lock(&orbis_retire_lock);
+       simple_mtx_lock(&orbis_va_lock);
++      if (va_range_handle->retired ||
++          orbis_va_predecessor(va_range_handle->base) != va_range_handle) {
++         simple_mtx_unlock(&orbis_va_lock);
++         simple_mtx_unlock(&orbis_retire_lock);
++         return -EINVAL;
++      }
+       va_range_handle->retire_seq = orbis_submit_seq_no;
+       va_range_handle->retired = true;
++      va_range_handle->retire_next = orbis_va_retired;
++      orbis_va_retired = va_range_handle;
++      ++orbis_va_retired_count;
+       simple_mtx_unlock(&orbis_va_lock);
++      simple_mtx_unlock(&orbis_retire_lock);
+       orbis_retire_ranges();
+       return 0;
+    }
+@@ -8576,12 +8783,9 @@
+                --count;
+                pending_bytes -= old->size;
+ 
+-               struct amdgpu_va **plink = &orbis_va_list;
+-               while (*plink && *plink != old)
+-                  plink = &(*plink)->next;
+-               if (*plink != NULL)
+-                  *plink = old->next;
++               const bool removed = orbis_va_remove(old);
+                simple_mtx_unlock(&orbis_va_lock);
++               if (!removed) abort();
+                free(old);
+                simple_mtx_lock(&orbis_va_lock);
+             }
+@@ -8600,13 +8804,7 @@
+    }
+ 
+    simple_mtx_lock(&orbis_va_lock);
+-   struct amdgpu_va **link = &orbis_va_list;
+-   while (*link && *link != va_range_handle)
+-      link = &(*link)->next;
+-
+-   const bool found = *link != NULL;
+-   if (found)
+-      *link = va_range_handle->next;
++   const bool found = orbis_va_remove(va_range_handle);
+    simple_mtx_unlock(&orbis_va_lock);
+ 
+    if (!found) {
+@@ -8659,17 +8857,13 @@
+    memset(info, 0, sizeof(*info));
+ 
+    simple_mtx_lock(&orbis_va_lock);
+-   uint64_t used = 0;
+-   uint64_t largest = 0;
+-   uint64_t cursor = orbis_va_base;
+-   for (const struct amdgpu_va *va = orbis_va_list; va; va = va->next) {
+-      used += va->size;
+-      if (va->base > cursor && va->base - cursor > largest)
+-         largest = va->base - cursor;
+-      cursor = va->base + va->size;
+-   }
+-   if (orbis_va_end > cursor && orbis_va_end - cursor > largest)
+-      largest = orbis_va_end - cursor;
++   const uint64_t used = orbis_va_used_bytes;
++   const uint64_t largest = orbis_va_largest();
++   static uint64_t polls;
++   if (++polls % 300 == 0)
++      mesa_logi("orbis-drm: VA index ranges=%" PRIu64 " retired=%" PRIu64
++                " allocations=%" PRIu64 " search-steps=%" PRIu64,
++                orbis_va_ranges, orbis_va_retired_count, orbis_va_alloc_calls, orbis_va_search_steps);
+    simple_mtx_unlock(&orbis_va_lock);
+ 
+    info->heap_size = orbis_va_end - orbis_va_base;
+@@ -9685,7 +9879,9 @@
+     * that label.
+     *
+     * Everything that can still fail after this point gives the ticket back explicitly. */
++   simple_mtx_lock(&orbis_retire_lock);
+    const uint64_t seq = ++orbis_submit_seq_no;
++   simple_mtx_unlock(&orbis_retire_lock);
+ 
+    /* ---------------- the WAITS, and one ring is what makes them cheap
+     *
+@@ -9852,7 +10048,9 @@
+             /* The ticket goes back the same way the builder's failure returns it: nothing was
+              * submitted, so nothing will ever write this sequence number, and the counter must not
+              * be left ahead of the fence. Still under the lock, so no other thread took one. */
++            simple_mtx_lock(&orbis_retire_lock);
+             --orbis_submit_seq_no;
++            simple_mtx_unlock(&orbis_retire_lock);
+             simple_mtx_unlock(&orbis_submit_lock);
+             { return orbis_submit_return(-ETIME, orbis_submit_t0); }
+          }
+@@ -9872,7 +10070,9 @@
+          /* Nothing was submitted, so nothing will ever write this sequence number. Give the ticket back rather
+           * than leave the counter ahead of the fence for the rest of the process - still under the lock, so no
+           * other thread can have taken one in between. */
+-         --orbis_submit_seq_no;
++         simple_mtx_lock(&orbis_retire_lock);
++            --orbis_submit_seq_no;
++            simple_mtx_unlock(&orbis_retire_lock);
+          simple_mtx_unlock(&orbis_submit_lock);
+          { return orbis_submit_return(-ENOMEM, orbis_submit_t0); }
+       }
+@@ -10389,7 +10589,9 @@
+       mesa_loge("orbis-drm: sceGnmSubmitCommandBuffers(%u) failed: 0x%08x", n_dcb, err);
+       /* The GPU never received this stream, so its end-of-pipe will never fire. Same reasoning as the builder's
+        * refusal above: hand the ticket back so the fence label and the counter stay in step. */
+-      --orbis_submit_seq_no;
++      simple_mtx_lock(&orbis_retire_lock);
++            --orbis_submit_seq_no;
++            simple_mtx_unlock(&orbis_retire_lock);
+       simple_mtx_unlock(&orbis_submit_lock);
+       { return orbis_submit_return(-EIO, orbis_submit_t0); }
+    }

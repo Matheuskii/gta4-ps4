@@ -85,3 +85,25 @@ TEST_CASE("audio SPSC ring publishes ordered frames across concurrent threads", 
   CHECK_FALSE(failed.load(std::memory_order_acquire));
   CHECK(ring.available_frames() == 0);
 }
+
+#include <rex/audio/ps4_frame_queue.h>
+
+TEST_CASE("PS4 inline audio queue preserves FIFO through wrap and overflow", "[audio][ring]") {
+  rex::audio::ps4::InlineFrameQueue<int, 3> queue;
+  for (int i = 0; i < 5; ++i) queue.push(i);
+  for (int i = 0; i < 2; ++i) {
+    REQUIRE(queue.front() == i);
+    queue.pop();
+  }
+  queue.push(5);
+  queue.push(6);
+  for (int i = 2; i < 7; ++i) {
+    REQUIRE(queue.front() == i);
+    queue.pop();
+  }
+  REQUIRE(queue.empty());
+  queue.push(7);
+  REQUIRE(queue.front() == 7);
+  queue.pop();
+  REQUIRE(queue.empty());
+}

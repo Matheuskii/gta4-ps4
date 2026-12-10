@@ -10,6 +10,7 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
+#include <atomic>
 #include <rex/system/xobject.h>
 #include <rex/system/xtypes.h>
 #include <rex/thread.h>
@@ -34,6 +35,12 @@ class XSemaphore : public XObject {
 
   [[nodiscard]] bool ReleaseSemaphore(int32_t release_count, int32_t* out_previous_count);
 
+#if REX_PLATFORM_PS4
+  void SetRenderWaitStart(int64_t now_ns) {
+    render_wait_start_ns_.store(now_ns, std::memory_order_relaxed);
+  }
+#endif
+
   int32_t maximum_count() const { return static_cast<int32_t>(maximum_count_); }
 
   bool Save(stream::ByteStream* stream) override;
@@ -45,6 +52,9 @@ class XSemaphore : public XObject {
  private:
   std::unique_ptr<rex::thread::Semaphore> semaphore_;
   uint32_t maximum_count_ = 0;
+#if REX_PLATFORM_PS4
+  std::atomic<int64_t> render_wait_start_ns_{0};
+#endif
 };
 
 }  // namespace rex::system

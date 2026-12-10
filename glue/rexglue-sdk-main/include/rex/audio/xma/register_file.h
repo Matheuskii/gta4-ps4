@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 
@@ -33,10 +34,12 @@ class XmaRegisterFile {
   static const XmaRegisterInfo* GetRegisterInfo(uint32_t index);
 
   static const size_t kRegisterCount = (0xFFFF + 1) / 4;
-  uint32_t values[kRegisterCount];
+  std::atomic<uint32_t> values[kRegisterCount];
 
-  uint32_t operator[](uint32_t reg) const { return values[reg]; }
-  uint32_t& operator[](uint32_t reg) { return values[reg]; }
+  uint32_t Load(uint32_t reg) const { return values[reg].load(std::memory_order_relaxed); }
+  void Store(uint32_t reg, uint32_t value) {
+    values[reg].store(value, std::memory_order_relaxed);
+  }
 };
 
 }  // namespace rex::audio

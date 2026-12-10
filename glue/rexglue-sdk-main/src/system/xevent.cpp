@@ -12,6 +12,9 @@
 #include <rex/logging.h>
 #include <rex/stream.h>
 #include <rex/system/xevent.h>
+#if REX_PLATFORM_PS4
+#include "ps4_producer_wait.h"
+#endif
 
 namespace rex::system {
 
@@ -74,11 +77,19 @@ void XEvent::Query(uint32_t* out_type, uint32_t* out_state) {
 }
 
 int32_t XEvent::Set(uint32_t priority_increment, bool wait) {
+#if REX_PLATFORM_PS4
+  ps4_diag::NoteObjectSignal(this, ps4_diag::SignalKind::kSet);
+#endif
+  Ps4NoteSignal();
   event_->Set();
   return 1;
 }
 
 int32_t XEvent::Pulse(uint32_t priority_increment, bool wait) {
+#if REX_PLATFORM_PS4
+  ps4_diag::NoteObjectSignal(this, ps4_diag::SignalKind::kPulse);
+#endif
+  Ps4NoteSignal();
   event_->Pulse();
   return 1;
 }

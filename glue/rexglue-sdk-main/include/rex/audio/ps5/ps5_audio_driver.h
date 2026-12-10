@@ -12,6 +12,11 @@
 #include <thread>
 
 #include <rex/audio/audio_driver.h>
+#include <rex/platform.h>
+#if REX_PLATFORM_PS4
+#include <rex/audio/ps4_frame_queue.h>
+#include <vector>
+#endif
 #include <rex/thread.h>
 
 namespace rex::audio::ps5 {
@@ -44,8 +49,13 @@ class Ps5AudioDriver : public AudioDriver {
   std::atomic<bool> running_{false};
   std::atomic<bool> paused_{false};
 
+#if REX_PLATFORM_PS4
+  ps4::InlineFrameQueue<float*, 64> frames_queued_;
+  std::vector<float*> frames_unused_;  // reserved before the audio thread starts
+#else
   std::queue<float*> frames_queued_;
   std::stack<float*> frames_unused_;
+#endif
   std::mutex frames_mutex_;
 };
 

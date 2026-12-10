@@ -1,4 +1,5 @@
 #pragma once
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -8,11 +9,13 @@ namespace rex::graphics::gta4_native {
 // retain their resources; pages are not repurposed until their slot fence.
 // Compare guest-null meaning as well as resource identity and all fetch words.
 template <typename Command>
-bool NativePreparedTextureInputsEqual(const Command& previous, const Command& next) {
-  if (!previous.bindings_prepared || previous.failed_texture_mask || !previous.pipeline_state ||
+bool NativePreparedTextureInputsEqual(const Command& previous, const Command& next,
+                                      bool require_published = true) {
+  if ((require_published && !previous.bindings_prepared) || previous.failed_texture_mask || !previous.pipeline_state ||
       !next.pipeline_state || previous.used_texture_mask != next.used_texture_mask) return false;
-  for (size_t stage = 0; stage < previous.textures.size(); ++stage) {
-    if (!(next.used_texture_mask & (uint32_t{1} << stage))) continue;
+  for (uint32_t mask = next.used_texture_mask; mask; mask &= mask - 1) {
+    const size_t stage = std::countr_zero(mask);
+    if (stage >= previous.textures.size()) break;
     if (previous.pipeline_state->textures[stage] != next.pipeline_state->textures[stage] ||
         previous.textures[stage] != next.textures[stage] ||
         std::memcmp(&previous.texture_fetches[stage], &next.texture_fetches[stage],

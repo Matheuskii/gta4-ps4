@@ -10,6 +10,8 @@
 #include "native_command_bytes.h"
 #include "native_owned_commands.h"
 #include "native_snapshot_resource.h"
+#include "native_permanent_constant_cache.h"
+#include "native_ps4_ring_prefix.h"
 
 #include <array>
 #include <chrono>
@@ -41,6 +43,10 @@
 #include <rex/system/interfaces/graphics.h>
 #include <rex/ui/vulkan/device.h>
 
+#if REX_PLATFORM_PS4
+#include "ps4_pass_worker.h"
+#include "ps4_state_offsets.h"
+#endif
 #include "postfx_resource_pool.h"
 #include "dirty_state_delta.h"
 #include "frame_constant_arena.h"
@@ -53,6 +59,8 @@
 #include "native_image_reuse.h"
 #include "native_resource_reclaimer.h"
 #include "native_texture_eviction_index.h"
+#include "anisotropic_filtering_policy.h"
+#include "texture_filtering_policy.h"
 #include <memory_resource>
 #include "stateful_constant_state.h"
 #include "native_buffer_arena.h"
@@ -184,6 +192,7 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
     mutable uint64_t category_pair_hash = 0;
     // Reads gl_VertexIndex/gl_InstanceIndex: its draws cannot be concatenated.
     bool uses_vertex_index = false;
+    bool ps4_mdi_shader_safe = false;
     // Bytes of this stage's guest constant bank any of its modules can read
     // (SpirvConstantRange::kUnbounded: the whole bank).
     uint32_t constant_bytes = 0xFFFFFFFFu;
@@ -403,7 +412,9 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
     // destination_offset (the offsets mip_levels describe).
     struct DetileJob {
       size_t raw_offset = 0;
+      size_t raw_size = 0;
       size_t destination_offset = 0;
+      size_t destination_size = 0;
       uint32_t block_width = 0;
       uint32_t block_height = 0;
       uint32_t depth = 1;
@@ -571,6 +582,21 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
     uint32_t realized_image_mask = 0;
     uint32_t realized_sampler_mask = 0;
     uint32_t guest_null_texture_mask = 0;
+    uint32_t device_address = 0;
+    // Bitmask of stages [0..25] whose texture_fetches[stage].lod_bias != 0,
+    // computed once on the worker so BindCommonDrawState skips touching the
+    // 26-stage fetch array on draws with zero LOD biases (>98% of draws).
+    uint32_t nonzero_lod_bias_mask = 0;
+    struct InlineDrawArgs {
+      uint64_t draw_id = 0;
+      uint32_t primitive_type = 0;
+      uint32_t count = 0;
+      uint32_t start = 0;
+      int32_t base_vertex_index = 0;
+      uint32_t stride = 0;
+      uint32_t primitive_restart_enabled = 0;
+      uint32_t primitive_restart_index = 0;
+    } inline_draw{};
     // Index into planned_resolve_swaps_ when PrepareFrameTextures planned this
     // resolve as an image swap (A2); UINT32_MAX otherwise.
     uint32_t resolve_swap = UINT32_MAX;
@@ -593,6 +619,11 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
     // (used mask; per used stage the pipeline's texture handle, the texture
     // resource and its fetch words), taken on the render worker. 0 = none.
     uint64_t texture_inputs_signature = 0;
+#if REX_PLATFORM_PS4
+    const NativeShader* stream_shader = nullptr;
+    uint64_t stream_declaration_generation = 0;
+    std::array<bool, kVertexStreamCount> prepared_streams{};
+#endif
     // Hash of NativePipelineMemoState(fixed_function_state), taken on the
     // render worker, so the recorder's pipeline memo compares one word instead
     // of the whole fixed state. 0 = none (anything that edits a command's
@@ -1097,6 +1128,7 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
     VkImageView view = VK_NULL_HANDLE;
     VkDeviceSize allocation_size = 0;
     uint32_t memory_type = UINT32_MAX;
+    void* suballocation = nullptr;
   };
 
   struct NativeTextureImage {
@@ -1529,20 +1561,26 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
     size_t operator()(const NativeSharedConstantSemanticKey& key) const noexcept;
   };
 
+  struct SharedConstantArenaValue {
+    uint64_t identity = 0;
+    NativeUploadAllocation allocation{};
+  };
+
   struct NativeFrameConstantArena {
     NativeUploadBuffer storage;
     FrameConstantArenaIndex index;
     NativeConstantUploadTracker uploads;
     bool compare_upload_bytes = false;
-    FrameGenerationMap<NativeSharedConstantSemanticKey, uint64_t,
+    FrameGenerationMap<NativeSharedConstantSemanticKey, SharedConstantArenaValue,
                        NativeSharedConstantSemanticKeyHash>
         shared_versions;
     NativeImmutableBindings<NativeUploadAllocation> immutable_bindings;
     uint64_t next_shared_identity = 1;
-    // The previous draw's shared key and its identity: consecutive draws
-    // usually share them. Valid until the arena resets (identities restart).
+    // The previous draw's shared key, identity, and upload allocation:
+    // consecutive draws usually share them. Valid until the arena resets.
     NativeSharedConstantSemanticKey last_shared_key{};
     uint64_t last_shared_identity = 0;
+    NativeUploadAllocation last_shared_allocation{};
   };
 
   enum class NativeUploadKind : uint8_t {
@@ -1610,7 +1648,7 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
       bool hold = false, bool* held = nullptr);
   std::shared_ptr<const NativeTextureResource> CaptureTextureResourceUncached(
       uint32_t handle, const xenos::xe_gpu_texture_fetch_t& fetch, uint32_t stage,
-      bool& cacheable);
+      bool& cacheable, int64_t& cpu_conversion_us);
   void StartRenderWorker();
   void RenderWorkerMain();
   void BeginModernShaderFrame();
@@ -1620,19 +1658,34 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   void ApplyStateCommandBytes(CommandType type, const uint8_t* bytes);
   void ApplyPendingStateCommands(const std::vector<uint8_t>& pending);
   bool CoalesceStateCommand(const void* command, size_t command_size);
+  bool CoalesceStateBatchLocked(const uint8_t* bytes, size_t size);
+  bool SubmitTitleEnvelopeCommand(uint32_t title_id, uint32_t abi_version, const void* command,
+                                  size_t command_size);
   void RegisterVectorFontTexture(uint32_t texture, uint32_t vector_font_id);
   bool ApplyShaderConstantDelta(NativeCommand& command, uint32_t device);
   bool SnapshotDrawConstants(NativeCommand& command, uint32_t device);
+  void PrepareDrawSignatures(NativeCommand& command);
+  void PreparePs4AssemblySignatures();
   // Why the next PrepareSurfaceContent may materialize (statistics only):
   // 0 draw scope, 1 clear scope, 2 resolve clear, 3 other.
   uint32_t materialize_trigger_ = 3;
   // Index count RecordIndexedPrimitive uses instead of the command's own when
   // consecutive equivalent draws are recorded as one (0: none).
   uint32_t indexed_merge_count_override_ = 0;
+#if REX_PLATFORM_PS4
+  std::array<VkDrawIndexedIndirectCommand, 16> ps4_mdi_args_{};
+  uint32_t ps4_mdi_count_ = 0;
+  bool ps4_mdi_emitted_ = false;
+  PFN_vkCmdDrawIndexedIndirect ps4_mdi_fn_ = nullptr;
+  uint64_t ps4_mdi_candidates_ = 0, ps4_mdi_batches_ = 0, ps4_mdi_saved_ = 0;
+#endif
   void BindNativeIndexBuffer(VkCommandBuffer command_buffer, VkBuffer buffer, VkDeviceSize offset,
                              VkIndexType type);
   void BindNativeVertexBuffer(VkCommandBuffer command_buffer, uint32_t binding, VkBuffer buffer,
                               VkDeviceSize offset);
+  void BindNativeVertexBufferRuns(VkCommandBuffer command_buffer, uint32_t mask,
+      const std::array<VkBuffer, 32>& buffers, const std::array<VkDeviceSize, 32>& offsets);
+  uint64_t ps4_vertex_bind_requests_ = 0, ps4_vertex_bind_changed_ = 0, ps4_vertex_bind_calls_ = 0;
   bool InitializeShaderCache();
   static bool ReflectVertexInputs(const std::vector<uint32_t>& spirv,
                                   std::vector<NativeVertexInput>& inputs);
@@ -1858,6 +1911,8 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   std::optional<NativeCommand> deferred_frontbuffer_resolve_;
   bool CreateResolveConversionObjects();
   bool CreateTextureDetileObjects();
+  bool ResetTextureDetileDescriptorPools();
+  bool AllocateTextureDetileDescriptorSet(VkDescriptorSet& set);
   // Converts a detile-job texture's raw bytes (raw) into converted, ahead of
   // the image copies that read converted.
   bool RecordTextureDetile(VkCommandBuffer command_buffer,
@@ -1997,6 +2052,8 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   void TryPrewarmDrawPipeline(const NativeCommand& command);
   bool GetRequiredVertexStreams(const NativePipelineState& state,
                                 std::array<bool, kVertexStreamCount>& required_streams) const;
+  bool CommandRequiredVertexStreams(const NativeCommand& command,
+                                    std::array<bool, kVertexStreamCount>& streams) const;
   bool RecorderRequiredVertexStreams(const NativePipelineState& state,
                                      std::array<bool, kVertexStreamCount>& required_streams);
   struct RequiredStreamsMemo {
@@ -2008,6 +2065,11 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
     bool valid = false;
   };
   RequiredStreamsMemo recorder_required_streams_memo_;
+  // Worker-owned, keyed by immutable shader and declaration generation.
+  std::array<RequiredStreamsMemo, 128> worker_required_streams_memo_{};
+  uint64_t ps4_stream_memo_hits_ = 0, ps4_stream_memo_misses_ = 0;
+  uint64_t ps4_prewarm_attempts_ = 0, ps4_prewarm_enqueued_ = 0;
+  void PrewarmPs4FramePipelines(uint32_t frame);
   bool UploadBufferResource(const std::shared_ptr<const NativeBufferResource>& resource,
                             VkCommandBuffer command_buffer, bool index_buffer, bool index32,
                             const NativePipelineState* vertex_state, uint32_t vertex_stream,
@@ -2151,7 +2213,34 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   };
   std::array<ConstantUploadHashMemo, 2> constant_upload_hash_memo_{};
   std::shared_ptr<const NativePipelineState> SnapshotPipeline(const NativeCommand&, bool);
+  // 64-byte contiguous frame command summary built on RenderWorkerMain so the
+  // recorder thread streams sequentially through L1/L2 without ~3 KB scattered
+  // software prefetches or heap command-byte chases.
+  struct alignas(64) CompactFrameCommand {
+    NativeCommand* command = nullptr;            // 8
+    uint64_t draw_id = 0;                        // 8  (16)
+    CommandType type = CommandType::kPresent;    // 4
+    uint8_t trace_flags = 0;                     // 1
+    uint8_t flags = 0;                           // 1
+    uint16_t stride = 0;                         // 2  (24)
+    uint32_t device_address = 0;                 // 4
+    uint32_t nonzero_lod_bias_mask = 0;          // 4  (32)
+    uint32_t primitive_type = 0;                 // 4
+    uint32_t count = 0;                          // 4  (40)
+    uint32_t start = 0;                          // 4
+    int32_t base_vertex_index = 0;               // 4  (48)
+    uint32_t primitive_restart_enabled = 0;      // 4
+    uint32_t primitive_restart_index = 0;        // 4  (56)
+    uint32_t resolve_swap = UINT32_MAX;          // 4
+    uint32_t reserved = 0;                       // 4  (64)
+
+    static constexpr uint8_t kFlagBindingsPrepared = 1u << 0;
+    static constexpr uint8_t kFlagDrawCommand = 1u << 1;
+  };
+  static_assert(sizeof(CompactFrameCommand) == 64);
+
   NativeOwnedCommands<NativeCommand> current_frame_;
+  std::vector<CompactFrameCommand> current_frame_compact_;
   DirtyStateDelta producer_dirty_delta_;     // command_capture_mutex_
   struct CapacityPointerHash {
     size_t operator()(uintptr_t value) const noexcept { return size_t(NativeMixHash(value)); }
@@ -2159,6 +2248,7 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   NativeFlatSet<uintptr_t, CapacityPointerHash> capacity_vertex_versions_;
   NativeFlatSet<uintptr_t, CapacityPointerHash> capacity_pixel_versions_;
   std::vector<NativeCommand*> capacity_constant_commands_;
+  std::vector<NativeCommand*> prepare_texture_commands_;
   // Upper bound of the frame's constant arena use, accumulated by the render
   // worker as it assembles draws (pipelined recording), so the recorder need
   // not walk every command before recording. A version change between
@@ -2314,6 +2404,7 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   uint64_t fps_guard_slow_since_tick_ = 0;
   uint64_t fps_guard_fast_since_tick_ = 0;
   NativeOwnedCommands<NativeCommand> assembly_frame_;
+  std::vector<CompactFrameCommand> assembly_compact_frame_;
   // Worker-side protection visible to the recorder's eviction passes. Guarded
   // by worker_protection_mutex_ together with the worker batch and cursor.
   NativeGenerationSet assembly_texture_protection_;
@@ -2381,6 +2472,9 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
     std::weak_ptr<const NativeTextureResource> resource;
     uint32_t handle = 0, address = 0, size = 0;
     uint64_t generation = 0, probe = 0;
+#if REX_PLATFORM_PS4
+    uint64_t audit_hash = 0;
+#endif
   };
   struct ChangedTexture {
     uint32_t handle = 0;
@@ -2400,6 +2494,9 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   bool texture_watch_stop_ = false;
   std::thread texture_watch_thread_;
   std::atomic<uint64_t> texture_watch_changes_{0};
+#if REX_PLATFORM_PS4
+  std::atomic<uint64_t> texture_full_audit_bytes_{0}, texture_full_audit_changes_{0};
+#endif
 #if REX_PLATFORM_PS5 || REX_PLATFORM_PS4
   // [ps5 port] Taken for every command the game submits (12,000-16,000 a
   // frame in the city) and almost never contended.
@@ -2409,15 +2506,19 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
 #endif
   // State commands absorbed since the last queued command (command_capture_mutex_).
   std::vector<uint8_t> producer_pending_state_;
+#if REX_PLATFORM_PS4
+  Ps4StateOffsets<5 + kTextureStageCount + kRenderTargetCount + kVertexStreamCount> pending_state_offsets_;
+#endif
   // [ps5 port] Lean capture (command_capture_mutex_). Each buffer and texture
   // a frame's draws use is held once (held_resources_, one reference count
   // change) instead of once per draw; the commands get plain pointers, made
   // owning on the render worker. The frame's present carries the holds to the
   // worker, which drops them after every earlier command; the epoch then
   // moves on and the capture slots' held pointers go stale with it.
-  bool lean_capture_ = REX_PLATFORM_PS5;
+  bool lean_capture_ = (REX_PLATFORM_PS5 || REX_PLATFORM_PS4);
   // Lean capture's prefetching (the guest objects and held resources a draw
-  // reads, the next pooled command's buffers): on, or off for a Compare run.
+  // reads, the next pooled command's buffers): on PS5 only; PS4 Jaguar has 8
+  // L1D miss-address buffers and overflows on 20-30 software prefetches/draw.
   bool capture_prefetch_ = REX_PLATFORM_PS5;
   uint32_t hold_epoch_ = 1;
   // Holds last this many frames (hold_window_frames_ counts the current one's).
@@ -2449,6 +2550,18 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   ModernShaderDiagnostics modern_diagnostics_;
   uint32_t shader_registration_count_ = 0;
 
+#if REX_PLATFORM_PS4
+  struct Ps4SecondaryPassSlot {
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer buffer = VK_NULL_HANDLE;
+    bool used = false;
+  };
+  std::array<Ps4SecondaryPassSlot, NativeFrameContextRing::kSlotCount> ps4_pass_slots_{};
+  std::unique_ptr<Ps4PassWorker> ps4_pass_worker_;
+  std::unique_ptr<Ps4PassWorker> ps4_signature_worker_;
+  uint64_t ps4_signature_parallel_frames_=0, ps4_signature_draws_=0, ps4_signature_us_=0;
+  PFN_vkCmdExecuteCommands ps4_execute_secondary_ = nullptr;
+#endif
   VkCommandPool command_pool_ = VK_NULL_HANDLE;
   VkCommandBuffer command_buffer_ = VK_NULL_HANDLE;
   VkCommandPool secondary_command_pool_ = VK_NULL_HANDLE;
@@ -2720,6 +2833,22 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
     NativeSurfaceImage* image = nullptr;
   };
   std::array<SurfaceLookupMemo, 8> surface_lookup_memo_{};
+  struct ResolveRenderingTargetMemo {
+    bool valid = false;
+    uint64_t epoch = 0;
+    const NativePipelineState* state_ptr = nullptr;
+    uint64_t state_version = 0;
+    std::array<SurfaceDescriptor, kRenderTargetCount> render_targets{};
+    SurfaceDescriptor depth_stencil{};
+    uint32_t usage_color_attachment_mask = 0;
+    uint32_t usage_color_write_mask = 0;
+    VkImageAspectFlags usage_depth_stencil_aspects = 0;
+    VkImageView presenter_view = VK_NULL_HANDLE;
+    uint32_t presenter_width = 0;
+    uint32_t presenter_height = 0;
+    NativeRenderingTarget target{};
+  };
+  ResolveRenderingTargetMemo resolve_rendering_target_memo_{};
   std::atomic<uint64_t> surface_lookup_epoch_{1};
   void BumpSurfaceLookupEpoch() { surface_lookup_epoch_.fetch_add(1, std::memory_order_acq_rel); }
   std::mutex temporal_provider_mutex_;
@@ -2814,7 +2943,33 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   std::map<uint64_t, std::vector<NativeDescriptorRetirement>> native_descriptor_retirement_journal_;
   bool native_descriptor_layouts_update_after_bind_ = false;
   uint32_t native_descriptor_maximum_page_count_ = 0;
+  // Recorder-owned shader prefix filter, refreshed at command-buffer boundaries.
+  std::string parsed_skip_shader_setting_;
+  std::vector<std::pair<uint64_t, uint64_t>> skipped_pixel_shader_prefixes_;  // value, mask
   NativeDrawStateCache<2> native_draw_state_cache_;
+  struct ViewportScissorComputeMemo {
+    bool valid = false;
+    bool debug_gpu_attr = false;
+    uint32_t target_width = 0;
+    uint32_t target_height = 0;
+    uint32_t logical_width = 0;
+    uint32_t logical_height = 0;
+    std::array<uint32_t, 6> viewport_bits{};
+    std::array<int32_t, 4> scissor{};
+    VkViewport computed_viewport{};
+    VkRect2D computed_scissor{};
+  };
+  ViewportScissorComputeMemo viewport_scissor_compute_memo_{};
+  struct DepthBiasComputeMemo {
+    bool valid = false;
+    uint32_t bias_bits = 0;
+    uint32_t slope_bits = 0;
+    VkFormat depth_format = VK_FORMAT_UNDEFINED;
+    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+    float constant_factor = 0.0f;
+    float slope_factor = 0.0f;
+  };
+  DepthBiasComputeMemo depth_bias_compute_memo_{};
   NativeDescriptorSlotHandle native_null_image_descriptor_{};
   NativeDescriptorSlotHandle native_null_sampler_descriptor_{};
   uint32_t active_descriptor_copy_ = 0;
@@ -2886,17 +3041,31 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
     }
   };
   struct WorkerRingLast {
-    const void* version = nullptr;
+    std::shared_ptr<const ConstantStateVersion> version;
     uint64_t hash = 0;
     uint32_t bytes = 0;
     uint32_t offset = 0;
+    uint32_t kind = UINT32_MAX;
+  };
+  struct WorkerRingRecord {
+    uint32_t offset = 0;
+    uint32_t source_index = 0;
   };
   // Worker-thread state.
   uint32_t worker_ring_serial_ = 1;
   uint32_t worker_ring_segment_ = 0;
   VkDeviceSize worker_ring_cursor_ = 0;
-  FrameGenerationMap<WorkerRingKey, uint32_t, WorkerRingKeyHash> worker_ring_dedupe_;
+  FrameGenerationMap<WorkerRingKey, WorkerRingRecord, WorkerRingKeyHash> worker_ring_dedupe_;
   std::array<WorkerRingLast, 2> worker_ring_last_{};
+  std::array<WorkerRingLast, 256> worker_ring_identity_{};
+  std::vector<std::shared_ptr<const ConstantStateVersion>> worker_ring_sources_;
+  NativePermanentConstantCache<WorkerRingKey, ConstantStateVersion> worker_permanent_constants_;
+  VkDeviceSize worker_permanent_cursor_ = 0;
+  uint64_t ps4_permanent_hits_=0, ps4_permanent_admits_=0, ps4_permanent_saved_bytes_=0;
+  uint64_t worker_ring_identity_hits_ = 0, worker_ring_content_hits_ = 0;
+  uint64_t worker_ring_copies_ = 0, worker_ring_copy_bytes_ = 0, worker_ring_collisions_ = 0;
+  uint64_t ps4_ring_prefix_opportunities_=0, ps4_ring_prefix_reuses_=0, ps4_ring_prefix_bytes_=0;
+  uint64_t ps4_ring_prefix_audit_copies_=0, ps4_ring_prefix_audit_bytes_=0;
   // Recorder-thread: the ring frame of the frame being recorded.
   uint32_t recording_ring_serial_ = 0;
   // Whether a frame holds kTemporalUpdate commands (the worker marks the
@@ -2953,8 +3122,13 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   VkDescriptorSetLayout resolve_conversion_descriptor_set_layout_ = VK_NULL_HANDLE;
   VkSampler packed_depth_stencil_sampler_ = VK_NULL_HANDLE;
   VkPipelineLayout resolve_conversion_pipeline_layout_ = VK_NULL_HANDLE;
+  VkDescriptorSetLayout texture_detile_descriptor_set_layout_ = VK_NULL_HANDLE;
   VkPipelineLayout texture_detile_pipeline_layout_ = VK_NULL_HANDLE;
   VkPipeline texture_detile_pipeline_ = VK_NULL_HANDLE;
+  std::vector<VkDescriptorPool> texture_detile_descriptor_pools_;
+  std::vector<VkDescriptorPool> secondary_texture_detile_descriptor_pools_;
+  size_t texture_detile_descriptor_pool_index_ = 0;
+  size_t secondary_texture_detile_descriptor_pool_index_ = 0;
   // Set once the detile pipeline exists; read by texture capture threads.
   std::atomic<bool> texture_detile_available_{false};
   struct PendingDetileValidation {
@@ -3005,9 +3179,28 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   std::unordered_map<NativeSamplerCacheKey, size_t, NativeSamplerCacheKeyHash>
       native_sampler_indices_;
   std::string active_texture_filtering_;
+  MaterialTextureFilterMode active_texture_filter_mode_ = MaterialTextureFilterMode::kTitleAuthored;
   bool texture_filtering_trace_pending_ = true;
   std::string active_anisotropic_filtering_;
+  MaterialAnisotropicFilterMode active_anisotropic_filter_mode_ =
+      MaterialAnisotropicFilterMode::kTitleAuthored;
   bool anisotropic_filtering_trace_pending_ = true;
+  // Flat fast-path linear-filter capability table for core VkFormats [0..255]
+  // (0 = uncached, 1 = unsupported, 2 = supported).
+  std::array<uint8_t, 256> format_linear_filter_cache_{};
+  struct SamplerLookupMemoSlot {
+    uint64_t epoch = 0;
+    uint32_t dword_0 = 0;
+    uint32_t dword_2 = 0;
+    uint32_t dword_3 = 0;
+    uint32_t dword_4 = 0;
+    uint32_t dword_5_sampler = 0;
+    uint32_t image_props = 0;
+    uint32_t sampler_index = UINT32_MAX;
+    NativeSamplerKey resolved_key{};
+  };
+  std::array<SamplerLookupMemoSlot, 256> sampler_lookup_memo_{};
+  uint64_t sampler_lookup_epoch_ = 1;
   std::unordered_map<uint64_t, std::unique_ptr<NativeTextureImage>> native_texture_images_;
   std::map<uint64_t, std::vector<std::unique_ptr<NativeTextureImage>>> retired_texture_images_;
   size_t retired_texture_image_count_ = 0;
@@ -3069,6 +3262,22 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   uint64_t worker_cpu_mask_applied_ = 0;
   uint64_t recorder_cpu_mask_applied_ = 0;
   uint32_t ps5_memory_short_frames_ = 0;
+#if REX_PLATFORM_PS4
+  std::chrono::steady_clock::time_point ps4_memory_short_until_{};
+  uint64_t ps4_va_capacity_ = 0, ps4_va_occupied_ = 0, ps4_va_largest_ = 0;
+  uint32_t ps4_va_last_poll_ = 0, ps4_va_allocation_attempts_ = 0;
+  uint64_t ps4_va_polls_ = 0, ps4_va_invalid_polls_ = 0, ps4_empty_pools_released_ = 0;
+  std::array<uint64_t, 12> ps4_hdr_admission_{};
+  void PollPs4Va(uint32_t frame, bool allocating);
+  void ReleasePs4EmptyImagePools();
+  bool ps4_va_pressure_ = false;
+  uint64_t ps4_va_evictions_ = 0;
+  std::array<void*, VK_MAX_MEMORY_TYPES> ps4_hdr_image_pools_{};
+
+  void* ps4_image_allocator_ = nullptr;
+  std::array<void*, VK_MAX_MEMORY_TYPES> ps4_image_pools_{};
+  uint64_t ps4_image_suballocation_hits_ = 0, ps4_image_suballocation_fallbacks_ = 0;
+#endif
   void NotePs5MemoryShort(const char* what);
 #endif
   // A sweep continued over several frames (ReleaseUnusedBufferResources).

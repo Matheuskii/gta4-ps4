@@ -347,13 +347,23 @@ if(PS4)
     # platform case. Set its FreeBSD/POSIX feature flags after SDL's project()
     # command initializes the system; the rest of the project keeps the SDK's
     # Generic platform identity.
-    set(_REXGLUE_SDL_ORIGINAL_PROJECT_INCLUDE "${CMAKE_PROJECT_INCLUDE}")
+    if(DEFINED CMAKE_PROJECT_INCLUDE AND NOT "${CMAKE_PROJECT_INCLUDE}" STREQUAL "")
+        set(_REXGLUE_SDL_HAD_PROJECT_INCLUDE TRUE)
+        set(_REXGLUE_SDL_ORIGINAL_PROJECT_INCLUDE "${CMAKE_PROJECT_INCLUDE}")
+    else()
+        set(_REXGLUE_SDL_HAD_PROJECT_INCLUDE FALSE)
+    endif()
     set(CMAKE_PROJECT_INCLUDE
         "${CMAKE_CURRENT_SOURCE_DIR}/../../../ps4/cmake/sdl-platform.cmake")
 endif()
 add_subdirectory(sdl3)
 if(PS4)
-    set(CMAKE_PROJECT_INCLUDE "${_REXGLUE_SDL_ORIGINAL_PROJECT_INCLUDE}")
+    if(_REXGLUE_SDL_HAD_PROJECT_INCLUDE)
+        set(CMAKE_PROJECT_INCLUDE "${_REXGLUE_SDL_ORIGINAL_PROJECT_INCLUDE}")
+    else()
+        unset(CMAKE_PROJECT_INCLUDE)
+    endif()
+    unset(_REXGLUE_SDL_HAD_PROJECT_INCLUDE)
     unset(_REXGLUE_SDL_ORIGINAL_PROJECT_INCLUDE)
 endif()
 
@@ -617,7 +627,13 @@ target_include_directories(libavutil
     PRIVATE ${FFMPEG_ATOMICS_INCLUDE}
 )
 target_compile_definitions(libavutil PRIVATE ${FFMPEG_COMMON_DEFINES})
-target_compile_options(libavutil PRIVATE $<$<NOT:$<COMPILE_LANGUAGE:ASM_NASM>>:-w>)  # Suppress warnings in third-party code
+# Override global -ffp-model=strict so Clang can auto-vectorize FFmpeg float loops;
+# -ffp-contract=off preserves deterministic rounding without FMA contraction.
+target_compile_options(libavutil PRIVATE
+    $<$<NOT:$<COMPILE_LANGUAGE:ASM_NASM>>:-w>
+    $<$<AND:$<NOT:$<COMPILE_LANGUAGE:ASM_NASM>>,$<C_COMPILER_ID:Clang,AppleClang>>:-ffp-model=precise>
+    $<$<AND:$<NOT:$<COMPILE_LANGUAGE:ASM_NASM>>,$<C_COMPILER_ID:Clang,AppleClang>>:-ffp-contract=off>
+)
 if(WIN32)
     target_link_libraries(libavutil PRIVATE bcrypt)
 endif()
@@ -746,7 +762,11 @@ target_include_directories(libavcodec
     PRIVATE ${FFMPEG_ATOMICS_INCLUDE}
 )
 target_compile_definitions(libavcodec PRIVATE ${FFMPEG_COMMON_DEFINES})
-target_compile_options(libavcodec PRIVATE $<$<NOT:$<COMPILE_LANGUAGE:ASM_NASM>>:-w>)  # Suppress warnings in third-party code
+target_compile_options(libavcodec PRIVATE
+    $<$<NOT:$<COMPILE_LANGUAGE:ASM_NASM>>:-w>
+    $<$<AND:$<NOT:$<COMPILE_LANGUAGE:ASM_NASM>>,$<C_COMPILER_ID:Clang,AppleClang>>:-ffp-model=precise>
+    $<$<AND:$<NOT:$<COMPILE_LANGUAGE:ASM_NASM>>,$<C_COMPILER_ID:Clang,AppleClang>>:-ffp-contract=off>
+)
 target_link_libraries(libavcodec PUBLIC libavutil)
 if(WIN32)
     target_link_libraries(libavcodec PRIVATE bcrypt)
@@ -778,6 +798,8 @@ if(IS_X86_64 AND (PS4 OR PS5))
       ${FFMPEG_DIR}/libavcodec/x86/fft.asm
       ${FFMPEG_DIR}/libavcodec/x86/idctdsp.asm
       ${FFMPEG_DIR}/libavcodec/x86/imdct36.asm
+      ${FFMPEG_DIR}/libavcodec/x86/simple_idct10.asm
+      ${FFMPEG_DIR}/libavcodec/x86/simple_idct.asm
   )
   # This project already enables generic ASM for the Orbis SDK. Explicitly
   # mark FFmpeg's .asm files so CMake invokes NASM instead of Clang's assembler.
@@ -791,6 +813,8 @@ if(IS_X86_64 AND (PS4 OR PS5))
       ${FFMPEG_DIR}/libavcodec/x86/fft.asm
       ${FFMPEG_DIR}/libavcodec/x86/idctdsp.asm
       ${FFMPEG_DIR}/libavcodec/x86/imdct36.asm
+      ${FFMPEG_DIR}/libavcodec/x86/simple_idct10.asm
+      ${FFMPEG_DIR}/libavcodec/x86/simple_idct.asm
       PROPERTIES LANGUAGE ASM_NASM
   )
 endif()

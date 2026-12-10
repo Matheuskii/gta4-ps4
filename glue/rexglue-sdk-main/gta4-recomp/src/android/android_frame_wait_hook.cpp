@@ -15,7 +15,10 @@
 #include <rex/cvar.h>
 
 #include "gta4_init.h"
-#if REX_PLATFORM_PS5
+#if REX_PLATFORM_PS4
+#include <rex/ps4_frame_timing.h>
+#endif
+#if REX_PLATFORM_PS5 || REX_PLATFORM_PS4
 #include <rex/frame_stats.h>
 #endif
 
@@ -44,10 +47,19 @@ extern "C" void sub_82A46D70(PPCContext& ctx, uint8_t* base) {
   }
   if (pending >= 2 && REXCVAR_GET(gta4_frame_wait_sleep)) {
     const timespec delay{0, 250 * 1000};
-#if REX_PLATFORM_PS5
+#if REX_PLATFORM_PS5 || REX_PLATFORM_PS4
     const int64_t begin_ns = rex::frame_stats::NowNs();
     nanosleep(&delay, nullptr);
-    rex::frame_stats::NoteTitleSlotWait(uint64_t(rex::frame_stats::NowNs() - begin_ns) / 1000);
+    const uint64_t us = uint64_t(rex::frame_stats::NowNs() - begin_ns) / 1000;
+#if REX_PLATFORM_PS4
+    if (rex::frame_stats::IsTitleThread()) {
+      rex::ps4_frame_timing::submission_waits.poll_us += us;
+    } else {
+      rex::ps4_frame_timing::other_poll_us.fetch_add(us, std::memory_order_relaxed);
+    }
+#else
+    rex::frame_stats::NoteTitleSlotWait(us);
+#endif
 #else
     nanosleep(&delay, nullptr);
 #endif

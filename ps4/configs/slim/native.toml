@@ -1,22 +1,44 @@
 # Experimental PS4 Slim profile. The game reads /data/LibertyRecomp/native.toml at startup.
 guest_cache_device = false
 log_level = "warn"
+log_flush_interval = 2
+log_max_file_size_mb = 16
+log_max_files = 12
 gta4_ps4_trace = false
 ps4_cpu_sampler = false
+# Avoid synchronous diagnostic CSV writes while streaming during play.
+ps4_streaming_auto_trace = false
 gta4_native_frame_timeline = false
 ps4_fps_counter = true
+ps4_help_backdrop = true
+ps4_timed_multiwait_events = true
+ps4_gpu_capture_frame = 0
+ps4_legacy_draw_diagnostics = false
+# Retain pacing summaries; expensive producer and texture tracing are opt-in.
+ps4_frame_pacing_stats = true
+ps4_semaphore_history = false
+ps4_texture_stall_stats = false
+# Enable only for a short command timing and draw-count capture.
+ps4_capture_split = false
+# Keep cache persistence, but reduce competing CPU / I/O during play.
+ps4_pipeline_checkpoint_seconds = 120
+# Keep speculative work bounded; demand pipelines retain the exact fallback.
+ps4_pipeline_speculative_jobs = 8
+ps4_pipeline_stall_counters = false
+ps4_stall_probe = false
+ps4_trace_wait_dispatch = false
 
 # Console texture upload path and memory budgets from the release profile.
-gta4_native_gpu_detile = false
+# SSBO detiling imported from ronansonir PR #3; CPU fallback remains available.
+gta4_native_gpu_detile = true
 ps4_gpu_arena_mib = 1536
 gta4_native_texture_memory_limit_mb = 384
 
-# Start at the release draw distance. Under sustained load the controller
-# can shorten it to 0.5 * 0.7 = 0.35 and restore it as frame times improve.
+# Reduce distant detail in sustained heavy scenes, then restore it as the frame rate recovers.
 gta4_frame_limit = 30
-gta4_draw_distance_scale = 0.5
+gta4_draw_distance_scale = 0.45
 gta4_dynamic_draw_distance = true
-gta4_dynamic_draw_distance_min = 0.7
+gta4_dynamic_draw_distance_min = 0.8
 # Leave reflection rates under the explicit settings below.
 gta4_fps_guard = 0
 
@@ -26,13 +48,24 @@ gta4_parked_car_density_scale = 0.35
 gta4_ped_density_scale = 0.35
 gta4_scenario_ped_density_scale = 0.5
 
-# Reuse the sun shadow map for two frames between updates.
-gta4_native_shadow_interval = 3
+# Keep the sun shadow map synchronized with camera movement.
+gta4_native_shadow_interval = 1
 gta4_shadow_map_base_size = 256
-gta4_shadow_distance_scale = 0.5
-gta4_native_shadow_min_indices = 1000
+gta4_shadow_distance_scale = 1.0
+# Cull the smallest indexed shadow draws before capture; update both cascades every frame.
+gta4_native_shadow_min_indices = 300
+gta4_shadow_cascade_count = 2
 gta4_reflection_resolution = "original"
 ps5_environment_reflection_every = 4
 ps5_water_reflection_every = 2
 gta4_native_anti_aliasing = "fxaa"
 gta4_motion_blur = false
+
+# Leave the game mixer on core 5. Its callback can also use core 4.
+ps4_audio_worker_extra_cores = 16
+
+ps4_mixer_helpers = false
+
+ps4_periodic_frame_trace = false
+
+ps4_opening_draw_trace = false

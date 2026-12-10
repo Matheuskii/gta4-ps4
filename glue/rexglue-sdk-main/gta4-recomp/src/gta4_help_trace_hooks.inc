@@ -81,6 +81,42 @@ HelpFontState ReadHelpFont(PPCContext& ctx, uint8_t* base) {
   state.valid = true;
   return state;
 }
+#if REX_PLATFORM_PS4
+class TutorialBackdrop {
+ public:
+  TutorialBackdrop(PPCContext& ctx, uint8_t* base) : base_(base) {
+    // This guest return address belongs only to the tutorial's font submission.
+    if (uint32_t(ctx.lr) != 0x82224C20 || !REXCVAR_GET(ps4_help_backdrop) ||
+        !base || !ctx.r5.u32 || !LoadU8(base, ctx.r5.u32)) return;
+    const auto font = ReadHelpFont(ctx, base);
+    if (!font.valid) return;
+    const uint32_t alpha = ((LoadU32(base, font.address) >> 24) * 3 + 2) / 4;
+    if (!alpha) return;
+    if (font.enabled && (font.color >> 24) >= alpha && !(font.color & 0x00FFFFFF)) return;
+    previous_ = font;
+    StoreU8(base, font.address + 20, 1);
+    if (!font.enabled) StoreU8(base, font.address + 21, 0);
+    StoreU32(base, font.address + 28, alpha << 24);
+    static std::atomic_flag logged = ATOMIC_FLAG_INIT;
+    if (!logged.test_and_set(std::memory_order_relaxed)) {
+      REXLOG_WARN("ps4 tutorial backdrop: frame={} previous={}/{:08X} alpha={}",
+                  GetNativeLightSubmittedFrame(base), font.enabled, font.color, alpha);
+    }
+  }
+
+  ~TutorialBackdrop() {
+    if (!previous_.valid) return;
+    StoreU8(base_, previous_.address + 20, previous_.enabled);
+    StoreU8(base_, previous_.address + 21, previous_.mode);
+    StoreU32(base_, previous_.address + 28, previous_.color);
+  }
+
+ private:
+  uint8_t* base_;
+  HelpFontState previous_;
+};
+#endif
+
 struct HelpCall {
   uint64_t id = 0;
   uint32_t frame = 0, object = 0, slot = 0, text_submits = 0;
@@ -272,6 +308,9 @@ void GTA4_HelpTraceNativeSubmission(uint32_t type, uint32_t device,
 
 void GTA4_HelpTraceTextSubmit(PPCContext& ctx, uint8_t* base,
                              void (*original)(PPCContext&, uint8_t*)) {
+#if REX_PLATFORM_PS4
+  TutorialBackdrop backdrop(ctx, base);
+#endif
   gta4::input::ObserveTouchHelpText(base, ctx.r5.u32);
   struct TouchTextScope { ~TouchTextScope() { gta4::input::EndTouchHelpText(); } } touch_text;
   if (!g_help_call) { original(ctx, base); return; }

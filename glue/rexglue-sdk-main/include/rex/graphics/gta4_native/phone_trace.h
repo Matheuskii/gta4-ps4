@@ -62,6 +62,21 @@ inline const PhoneTraceConfiguration& PhoneTraceConfig() {
     c.probe_count = std::clamp(PhoneTraceEnvUnsigned("REX_GTA4_PHONE_PROBE_COUNT", 12, 12), 1u, 12u);
     if (const char* p = std::getenv("REX_GTA4_PHONE_ARM_FILE")) c.arm_file = p;
     if (const char* p = std::getenv("REX_GTA4_PHONE_OUTPUT")) c.output_directory = p;
+#if REX_PLATFORM_PS4
+    // The packaged app has no command line. Opt in once at startup and
+    // capture the first visible phone for a bounded number of guest frames.
+    if (!enabled) {
+      std::error_code error;
+      if (std::filesystem::is_regular_file("/data/LibertyRecomp/phone-trace.enable", error)) {
+        c.enabled = true;
+        c.frames = 2;
+        c.command_limit = 256;
+        c.readbacks = c.lineage =
+            std::filesystem::is_regular_file("/data/LibertyRecomp/phone-pixels.enable", error);
+        if (c.readbacks) c.output_directory = "/data/LibertyRecomp/logs";
+      }
+    }
+#endif
     return c;
   }();
   return config;
@@ -154,7 +169,11 @@ inline void PhoneTraceLog(std::string_view point, std::string_view details) {
   const uint64_t index = records.fetch_add(1, std::memory_order_relaxed);
   constexpr uint64_t limit = 524288;
   if (index < limit) {
+#if REX_PLATFORM_PS4
+    REXLOG_WARN("gta4-native-phone: point={} {}", point, details);
+#else
     REXLOG_INFO("gta4-native-phone: point={} {}", point, details);
+#endif
   } else if (index == limit) {
     REXLOG_ERROR("gta4-native-phone: point=incomplete reason=record-budget-exhausted limit={}", limit);
   }

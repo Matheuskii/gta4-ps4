@@ -1,0 +1,151 @@
+--- a/src/amd/common/ac_orbis_drm.c
++++ b/src/amd/common/ac_orbis_drm.c
+@@ -886,6 +886,10 @@
+ static struct orbis_live_map *orbis_live_map;
+ static unsigned ORBIS_LIVE_MAPS;
+ static unsigned orbis_live_count;
++/* Sticky conservative fallback: if any non-identical overlap occurs,
++ * all queries scan the live set until it becomes empty. */
++static bool orbis_live_overlapping;
++static uint64_t orbis_live_index_queries, orbis_live_linear_queries;
+ static uint64_t orbis_live_scans, orbis_live_checks, orbis_live_duplicates;
+ 
+ /* BEGIN dense live-map helpers. Only called under orbis_map_lock. */
+@@ -903,25 +907,66 @@
+    return true;
+ }
+ 
++static unsigned
++orbis_live_lower_addr(uint64_t addr)
++{
++   unsigned lo = 0, hi = orbis_live_count;
++   while (lo < hi) {
++      unsigned mid = lo + (hi - lo) / 2;
++      if (orbis_live_map[mid].addr < addr) lo = mid + 1;
++      else hi = mid;
++   }
++   return lo;
++}
++
++/* Return a conservative candidate span for every overlapping interval.
++ * The disjoint case admits at most one predecessor. The overlap fallback
++ * remains correct for arbitrarily nested intervals. */
++static void
++orbis_live_span(uint64_t addr, uint64_t end, unsigned *first, unsigned *last)
++{
++   if (end <= addr) { *first = *last = 0; return; }
++   if (orbis_live_overlapping) {
++      ++orbis_live_linear_queries;
++      *first = 0; *last = orbis_live_count;
++      return;
++   }
++   ++orbis_live_index_queries;
++   *first = orbis_live_lower_addr(addr);
++   if (*first && orbis_live_map[*first - 1].end > addr) --*first;
++   *last = orbis_live_lower_addr(end);
++}
++
+ static bool
+ orbis_live_append(uint64_t addr, uint64_t end, uint32_t handle)
+ {
+    if (!orbis_live_reserve()) return false;
+-   orbis_live_map[orbis_live_count++] = (struct orbis_live_map){addr, end, handle};
++   const unsigned at = orbis_live_lower_addr(addr);
++   if ((at && orbis_live_map[at - 1].end > addr) ||
++       (at < orbis_live_count && orbis_live_map[at].addr < end))
++      orbis_live_overlapping = true;
++   memmove(orbis_live_map + at + 1, orbis_live_map + at,
++           (orbis_live_count - at) * sizeof(*orbis_live_map));
++   orbis_live_map[at] = (struct orbis_live_map){addr, end, handle};
++   ++orbis_live_count;
+    return true;
+ }
+ 
+ static void
+ orbis_live_remove_overlaps(uint64_t addr, uint64_t end)
+ {
+-   // Preserve the original overlap-removal rule; entries have no external
+-   // indices or pointers. No hole and no scan beyond the active count.
+-   for (unsigned i = 0; i < orbis_live_count;) {
+-      if (orbis_live_map[i].addr < end && addr < orbis_live_map[i].end)
+-         orbis_live_map[i] = orbis_live_map[--orbis_live_count];
+-      else
+-         ++i;
+-   }
++   unsigned first, last;
++   orbis_live_span(addr, end, &first, &last);
++   if (first == last) return;
++   unsigned out = first;
++   for (unsigned i = first; i < last; ++i) {
++      if (!(orbis_live_map[i].addr < end && addr < orbis_live_map[i].end))
++         orbis_live_map[out++] = orbis_live_map[i];
++   }
++   memmove(orbis_live_map + out, orbis_live_map + last,
++           (orbis_live_count - last) * sizeof(*orbis_live_map));
++   orbis_live_count -= last - out;
++   if (!orbis_live_count) orbis_live_overlapping = false;
+ }
+ /* END dense live-map helpers */
+ 
+@@ -946,7 +991,9 @@
+ {
+    bool found = false;
+    simple_mtx_lock(&orbis_map_lock);
+-   for (unsigned i = 0; i < orbis_live_count && !found; ++i) {
++   unsigned first, last;
++   orbis_live_span(addr, addr == UINT64_MAX ? addr : addr + 1, &first, &last);
++   for (unsigned i = first; i < last && !found; ++i) {
+       if (addr >= orbis_live_map[i].addr && addr < orbis_live_map[i].end) {
+          *lo = orbis_live_map[i].addr;
+          *hi = orbis_live_map[i].end;
+@@ -963,8 +1010,11 @@
+ {
+    bool found = false;
+    simple_mtx_lock(&orbis_map_lock);
+-   for (unsigned i = 0; i < orbis_live_count && !found; ++i) {
+-      if (addr >= orbis_live_map[i].addr && addr + size <= orbis_live_map[i].end)
++   unsigned first, last;
++   orbis_live_span(addr, addr == UINT64_MAX ? addr : addr + 1, &first, &last);
++   for (unsigned i = first; i < last && !found; ++i) {
++      if (addr >= orbis_live_map[i].addr && addr < orbis_live_map[i].end &&
++          size <= orbis_live_map[i].end - addr)
+          found = true;
+    }
+    simple_mtx_unlock(&orbis_map_lock);
+@@ -8188,8 +8238,10 @@
+          ORBIS_MAP_STEP("map: scanning the live table for overlaps");
+          bool duplicate = false;
+          ++orbis_live_checks;
+-         orbis_live_scans += orbis_live_count;
+-         for (unsigned i = 0; i < orbis_live_count; ++i) {
++         unsigned first, last;
++         orbis_live_span(addr, addr + size, &first, &last);
++         orbis_live_scans += last - first;
++         for (unsigned i = first; i < last; ++i) {
+             if (addr < orbis_live_map[i].end && orbis_live_map[i].addr < addr + size) {
+                /* ⚠ THE SAME BO AT THE SAME RANGE IS NOT TWO BUFFERS SHARING MEMORY, and the first version of this
+                 * check reported eight of them as if it were. It is either RADV mapping a BO twice, or - far more
+@@ -8270,6 +8322,9 @@
+                       " scanned=%" PRIu64 " duplicates=%" PRIu64,
+                       orbis_live_count, ORBIS_LIVE_MAPS, orbis_live_checks,
+                       orbis_live_scans, orbis_live_duplicates);
++         if (orbis_live_checks % 4096 == 0)
++            mesa_logi("orbis-drm: live-index indexed=%" PRIu64 " linear=%" PRIu64 " overlap=%u",
++                      orbis_live_index_queries, orbis_live_linear_queries, (unsigned)orbis_live_overlapping);
+          ORBIS_MAP_STEP("(idle)");
+          simple_mtx_unlock(&orbis_map_lock);
+       }
+@@ -8983,8 +9038,11 @@
+ {
+    bool live = false;
+    simple_mtx_lock(&orbis_map_lock);
+-   for (unsigned i = 0; i < orbis_live_count; ++i) {
+-      if (va >= orbis_live_map[i].addr && va + size <= orbis_live_map[i].end) {
++   unsigned first, last;
++   orbis_live_span(va, va == UINT64_MAX ? va : va + 1, &first, &last);
++   for (unsigned i = first; i < last; ++i) {
++      if (va >= orbis_live_map[i].addr && va < orbis_live_map[i].end &&
++          size <= orbis_live_map[i].end - va) {
+          live = true;
+          break;
+       }

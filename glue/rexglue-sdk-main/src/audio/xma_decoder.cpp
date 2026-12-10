@@ -1,3 +1,10 @@
+#if REX_PLATFORM_PS4
+#include <rex/audio/ps4_audio_profile.h>
+#include <rex/audio/ps4_xma_mask.h>
+#include <rex/cvar.h>
+REXCVAR_DEFINE_BOOL(ps4_xma_sparse_kick, false, "Audio", "Experimental set-bit iteration preserving XMA kick order and completion")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+#endif
 /**
  ******************************************************************************
  * Xenia : Xbox 360 Emulator Research Project                                 *
@@ -119,8 +126,8 @@ X_STATUS XmaDecoder::Setup(system::KernelState* kernel_state) {
   context_data_first_ptr_ = memory()->SystemHeapAlloc(sizeof(XMA_CONTEXT_DATA) * kContextCount, 256,
                                                       memory::kSystemHeapPhysical);
   context_data_last_ptr_ = context_data_first_ptr_ + (sizeof(XMA_CONTEXT_DATA) * kContextCount - 1);
-  register_file_[XmaRegister::ContextArrayAddress] =
-      memory()->GetPhysicalAddress(context_data_first_ptr_);
+  register_file_.Store(XmaRegister::ContextArrayAddress,
+                       memory()->GetPhysicalAddress(context_data_first_ptr_));
 
   // Setup XMA contexts.
   for (size_t i = 0; i < kContextCount; ++i) {
@@ -130,7 +137,7 @@ X_STATUS XmaDecoder::Setup(system::KernelState* kernel_state) {
       assert_always();
     }
   }
-  register_file_[XmaRegister::NextContextIndex] = 1;
+  register_file_.Store(XmaRegister::NextContextIndex, 1);
   context_bitmap_.Resize(kContextCount);
 
   worker_running_ = true;
@@ -159,6 +166,12 @@ REXCVAR_DEFINE_BOOL(ps4_xma_inline_decode, true, "Audio",
 #endif
 
 void XmaDecoder::WorkerThreadMain() {
+#if REX_PLATFORM_PS4
+  if (profile::Enabled()) {
+    profile::is_xma_worker=true;
+    profile::xma_tid.store(rex::thread::current_thread_system_id(),std::memory_order_relaxed);
+  }
+#endif
 #if defined(__ANDROID__)
   // Same reason as the macOS QoS above: render threads saturate the big
   // cores, and an equal-priority audio producer underruns (crackling).
@@ -213,7 +226,12 @@ void XmaDecoder::WorkerThreadMain() {
     }
 
     // Block until another context kick, pause, or shutdown signal.
-    rex::thread::Wait(work_event_.get(), false);
+    {
+#if REX_PLATFORM_PS4
+      profile::Span measured(profile::kWorkerWait);
+#endif
+      rex::thread::Wait(work_event_.get(), false);
+    }
   }
 }
 
@@ -292,6 +310,7 @@ uint32_t XmaDecoder::ReadRegister(uint32_t addr) {
   auto r = (addr & 0xFFFF) / 4;
 
   assert_true(r < XmaRegisterFile::kRegisterCount);
+  uint32_t value = 0;
 
   switch (r) {
     case XmaRegister::ContextArrayAddress:
@@ -301,12 +320,12 @@ uint32_t XmaDecoder::ReadRegister(uint32_t addr) {
       // context being processed.
       // If bit 200h is set, the locking code will possibly collide on hardware
       // IDs and error out, so we should never set it (I think?).
-      uint32_t& current_context_index = register_file_[XmaRegister::CurrentContextIndex];
-      uint32_t& next_context_index = register_file_[XmaRegister::NextContextIndex];
       // To prevent games from seeing a stuck XMA context, return a rotating
       // number.
-      current_context_index = next_context_index;
-      next_context_index = (next_context_index + 1) % kContextCount;
+      std::lock_guard<std::mutex> lock(context_index_mutex_);
+      value = register_file_.Load(XmaRegister::NextContextIndex);
+      register_file_.Store(XmaRegister::CurrentContextIndex, value);
+      register_file_.Store(XmaRegister::NextContextIndex, (value + 1) % kContextCount);
       break;
     }
     default:
@@ -319,7 +338,10 @@ uint32_t XmaDecoder::ReadRegister(uint32_t addr) {
       break;
   }
 
-  return rex::byte_swap(register_file_[r]);
+  if (r != XmaRegister::CurrentContextIndex) {
+    value = register_file_.Load(r);
+  }
+  return rex::byte_swap(value);
 }
 
 void XmaDecoder::WriteRegister(uint32_t addr, uint32_t value) {
@@ -329,10 +351,18 @@ void XmaDecoder::WriteRegister(uint32_t addr, uint32_t value) {
   value = rex::byte_swap(value);
 
   assert_true(r < XmaRegisterFile::kRegisterCount);
-  register_file_[r] = value;
+  if (r == XmaRegister::CurrentContextIndex || r == XmaRegister::NextContextIndex) {
+    std::lock_guard<std::mutex> lock(context_index_mutex_);
+    register_file_.Store(r, value);
+  } else {
+    register_file_.Store(r, value);
+  }
 
   if (r >= XmaRegister::Context0Kick && r <= XmaRegister::Context9Kick) {
     handoff::Span handoff_kick("xma-kick", r, value);
+#if REX_PLATFORM_PS4
+    profile::Span measured(profile::kKick);
+#endif
     // Context kick command.
     // This will kick off the given hardware contexts.
     // Basically, this kicks the SPU and says "hey, decode that audio!"
@@ -341,11 +371,20 @@ void XmaDecoder::WriteRegister(uint32_t addr, uint32_t value) {
     // The context ID is a bit in the range of the entire context array.
     uint32_t base_context_id = (r - XmaRegister::Context0Kick) * 32;
     uint32_t kicked_value = value;
-    for (int i = 0; value && i < 32; ++i, value >>= 1) {
-      if (value & 1) {
-        uint32_t context_id = base_context_id + i;
-        auto& context = contexts_[context_id];
-        context.Enable();
+#if REX_PLATFORM_PS4
+    const bool sparse = REXCVAR_GET(ps4_xma_sparse_kick);
+    if (sparse) {
+      ForXmaBits(value, [&](unsigned i) { contexts_[base_context_id+i].Enable(); });
+      value = 0;
+    } else
+#endif
+    {
+      for (int i = 0; value && i < 32; ++i, value >>= 1) {
+        if (value & 1) {
+          uint32_t context_id = base_context_id + i;
+          auto& context = contexts_[context_id];
+          context.Enable();
+        }
       }
     }
     const uint32_t ready_word = r - XmaRegister::Context0Kick;
@@ -368,9 +407,16 @@ void XmaDecoder::WriteRegister(uint32_t addr, uint32_t value) {
       // (game's audio) thread: the same "done when the kick returns" as below,
       // without waking the decoder thread and being woken back for each one
       // (~5 kicks a 5.3 ms sound frame; CII: ~12% of the mixing thread).
-      for (int i = 0; kicked_value && i < 32; ++i, kicked_value >>= 1) {
-        if (kicked_value & 1) {
-          if (contexts_[base_context_id + i].Work()) PROFILE_XMA_FRAME_DECODED();
+      if (sparse) {
+        ForXmaBits(kicked_value, [&](unsigned i) {
+          if (contexts_[base_context_id+i].Work()) PROFILE_XMA_FRAME_DECODED();
+        });
+        kicked_value = 0;
+      } else {
+        for (int i = 0; kicked_value && i < 32; ++i, kicked_value >>= 1) {
+          if (kicked_value & 1) {
+            if (contexts_[base_context_id + i].Work()) PROFILE_XMA_FRAME_DECODED();
+          }
         }
       }
     } else
@@ -380,10 +426,18 @@ void XmaDecoder::WriteRegister(uint32_t addr, uint32_t value) {
     // Signal the decoder thread to start processing.
     work_event_->Set();
     // Block until the worker finishes, so the game sees updated context data.
-    for (int i = 0; kicked_value && i < 32; ++i, kicked_value >>= 1) {
-      if (kicked_value & 1) {
-        uint32_t context_id = base_context_id + i;
-        contexts_[context_id].WaitForWorkDone();
+#if REX_PLATFORM_PS4
+    if (sparse) {
+      ForXmaBits(kicked_value, [&](unsigned i) { contexts_[base_context_id+i].WaitForWorkDone(); });
+      kicked_value = 0;
+    } else
+#endif
+    {
+      for (int i = 0; kicked_value && i < 32; ++i, kicked_value >>= 1) {
+        if (kicked_value & 1) {
+          uint32_t context_id = base_context_id + i;
+          contexts_[context_id].WaitForWorkDone();
+        }
       }
     }
     }
@@ -391,7 +445,7 @@ void XmaDecoder::WriteRegister(uint32_t addr, uint32_t value) {
         diagnostics::gta4_transition::EventSource::kXma,
         diagnostics::gta4_transition::EventType::kXmaKickComplete, 0, 0, 0,
         diagnostics::gta4_transition::kFlagAfter, ready_word,
-        register_file_[r], base_context_id);
+        register_file_.Load(r), base_context_id);
   } else if (r >= XmaRegister::Context0Lock && r <= XmaRegister::Context9Lock) {
     // Context lock command.
     // This requests a lock by flagging the context.
