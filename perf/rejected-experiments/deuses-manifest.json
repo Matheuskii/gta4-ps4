@@ -1,0 +1,52 @@
+{
+  "name": "slim-pkg-dos-deuses",
+  "base": "slim-supremo",
+  "status": "host-validated candidate, no physical benchmark",
+  "pkg": {
+    "path": "/workspaces/gta4-ps4/out/slim-pkg-dos-deuses/GTA4.pkg",
+    "bytes": 150405120,
+    "sha256": "f85919efeb041b3c504eabedbd341dd95139c7d3f50b79db30e5ed7e27dd2af8"
+  },
+  "native_toml": {
+    "path": "/workspaces/gta4-ps4/out/slim-pkg-dos-deuses/native.toml",
+    "bytes": 4632,
+    "sha256": "190d90ee4d266de8af715c1ffe5be63a0cbc29f912d15dc1ccced821beed177b"
+  },
+  "elf": {
+    "path": "/workspaces/ps4-work/slim-deuses/package-final/gta4.elf",
+    "bytes": 160563736,
+    "sha256": "a85f2655f1f0f61e1e407457f6bc610de30aa21b3774c3b4ff4a1d7665c4e068"
+  },
+  "eboot": {
+    "path": "/workspaces/ps4-work/build/glue/gta4-recomp/eboot.bin",
+    "bytes": 141733680,
+    "sha256": "be346db20798ea91520e416420afd832cb4f9ffe2ef4602b57eac5ac3bac16e5"
+  },
+  "p0_pkg": {
+    "path": "/workspaces/gta4-ps4/out/slim-deuses-p0/GTA4.pkg",
+    "bytes": 150405120,
+    "sha256": "5f0ba6e43eaa62074116bc79f873092f2fedbfbf5d1e3b60ebc0ca3869779951"
+  },
+  "driver": {
+    "path": "/workspaces/ps4-work/slim-deuses/mesa-patched/build-orbis/src/amd/vulkan/libvulkan_radeon.a",
+    "bytes": 36410532,
+    "sha256": "b4b81f7fbe225578bcfa02e82e1fd72bd97c0aaba617ef2b62e0d60c6d4ac6f5"
+  },
+  "decisions": "/workspaces/gta4-ps4/out/slim-pkg-dos-deuses/DECISOES.md",
+  "pgo": false,
+  "host_tests": 34,
+  "pkg_checks": 28,
+  "game_free_entries": 29,
+  "profiles": 18,
+  "steps": [
+    "F01.md",
+    "F02.md",
+    "G01.md",
+    "G02.md",
+    "G06.md",
+    "J01.md",
+    "J02.md",
+    "R01.md",
+    "R05.md"
+  ]
+}

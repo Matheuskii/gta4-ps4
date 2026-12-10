@@ -1,0 +1,29 @@
+[
+  {
+    "name": "control",
+    "changes_vs_control": {},
+    "path": "testes/control/native.toml"
+  },
+  {
+    "name": "audio-core",
+    "changes_vs_control": {
+      "ps4_audio_reserve_mix_core": true
+    },
+    "path": "testes/audio-core/native.toml"
+  },
+  {
+    "name": "core-diag",
+    "changes_vs_control": {
+      "ps4_audio_reserve_mix_core": true,
+      "ps4_audio_profile": true
+    },
+    "path": "testes/core-diag/native.toml"
+  },
+  {
+    "name": "peak-sse",
+    "changes_vs_control": {
+      "ps4_audio_peak_sse": true
+    },
+    "path": "testes/peak-sse/native.toml"
+  }
+]

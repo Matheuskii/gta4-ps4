@@ -1,0 +1,83 @@
+--- /tmp/gta4-v322-audit-graphics-before.cpp	2026-12-08 01:21:35.252427470 +0000
++++ glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.cpp	2026-12-08 01:21:35.262427470 +0000
+@@ -249,9 +249,9 @@
+ REXCVAR_DEFINE_BOOL(ps4_parallel_signatures, false, "PS4",
+     "Experimental independent frame signature preparation on two CPU workers")
+     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+-REXCVAR_DEFINE_BOOL(ps4_vertex_binding_runs, true, "PS4",
++REXCVAR_DEFINE_BOOL(ps4_vertex_binding_runs, false, "PS4",
+     "Batch consecutive changed vertex bindings after resource preparation");
+-REXCVAR_DEFINE_UINT32(ps4_frame_pipeline_prewarm, 8, "PS4",
++REXCVAR_DEFINE_UINT32(ps4_frame_pipeline_prewarm, 0, "PS4",
+                       "Bound current-frame exact pipeline prewarm attempts; 0 disables").range(0,32);
+ REXCVAR_DEFINE_BOOL(ps4_worker_stream_memo, true, "PS4",
+                     "Reuse immutable vertex input stream masks on the assembly worker");
+@@ -4465,7 +4465,12 @@
+   kOutside, kLoop, kTarget, kDraw, kBind, kPipeline, kClear, kResolve, kPrepare,
+   kRelease, kRetired, kEvict, kProtection, kCount
+ };
++// The usual release path must not touch emulated TLS for each draw.
++std::atomic<uint32_t> g_active_frames{0};
+ thread_local bool g_on = false;
++inline bool Active() {
++  return g_active_frames.load(std::memory_order_relaxed) != 0 && g_on;
++}
+ thread_local Bucket g_current = kOutside;
+ thread_local uint64_t g_mark = 0;
+ struct Window {
+@@ -4479,7 +4484,7 @@
+ int64_t g_window_start_ns = 0;
+ uint64_t g_gpu_wait_start = 0, g_image_wait_start = 0;
+ inline void Enter(Bucket next) {
+-  if (!g_on) return;
++  if (!Active()) return;
+   const uint64_t now = ps4_split::Tsc();
+   g_window.ticks[g_current] += now - g_mark;
+   g_mark = now;
+@@ -4487,24 +4492,32 @@
+ }
+ class Scope {
+  public:
+-  explicit Scope(Bucket bucket) : prior_(g_current) { Enter(bucket); }
+-  ~Scope() { Enter(prior_); }
++  explicit Scope(Bucket bucket) : active_(Active()) {
++    if (active_) {
++      prior_ = g_current;
++      Enter(bucket);
++    }
++  }
++  ~Scope() { if (active_) Enter(prior_); }
+  private:
+-  Bucket prior_;
++  bool active_;
++  Bucket prior_ = kOutside;
+ };
+ inline void BeginFrame() {
+   g_on = ps4_split::g_enabled || REXCVAR_GET(ps4_recorder_stall_split);
+   if (g_on) {
+     std::copy_n(g_window.ticks, kCount, g_frame_start_ticks.begin());
+     g_frame_start_draws = g_window.draws;
++    g_current = kOutside;
++    g_mark = ps4_split::Tsc();
++    g_active_frames.fetch_add(1, std::memory_order_relaxed);
+   }
+-  g_current = kOutside;
+-  g_mark = ps4_split::Tsc();
+ }
+ void EndFrame(uint32_t frame, uint64_t busy_us, uint64_t paced_us) {
+   if (!g_on) return;
+   Enter(kOutside);
+   g_on = false;
++  g_active_frames.fetch_sub(1, std::memory_order_relaxed);
+   if (REXCVAR_GET(ps4_recorder_stall_split) && busy_us >= 100000) {
+     static thread_local int64_t last_log = 0;
+     const auto now = rex::frame_stats::NowNs();
+@@ -4559,7 +4572,7 @@
+ }  // namespace ps4_rsplit
+ #define PS4_RSPLIT(bucket) ps4_rsplit::Enter(ps4_rsplit::bucket)
+ #define PS4_RSPLIT_SCOPE(bucket) const ps4_rsplit::Scope ps4_rsplit_scope(ps4_rsplit::bucket)
+-#define PS4_RSPLIT_DRAW() (ps4_rsplit::g_on ? ++ps4_rsplit::g_window.draws : 0)
++#define PS4_RSPLIT_DRAW() (ps4_rsplit::Active() ? ++ps4_rsplit::g_window.draws : 0)
+ #else
+ #define PS4_SPLIT(bucket) ((void)0)
+ #define PS4_SPLIT_COUNT(field) ((void)0)

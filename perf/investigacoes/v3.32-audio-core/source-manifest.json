@@ -1,0 +1,27 @@
+[
+  {
+    "file": "src/audio/ps5/ps5_audio_driver.cpp",
+    "before": "3659b10a1d6d979f2b3dde531df34f4298fb7a4a49471ac9e51f847809d5abfe",
+    "after": "f5a464e1c78d6df1eb88977e6f38178f29e12589b2f8378f8a518d4ba7bce61c"
+  },
+  {
+    "file": "src/audio/xma_context.cpp",
+    "before": "d696d6f0d130dd81f2e0d4f89dc6749cd3f07b2e5010beecaf1b0bd5a4b3e9d6",
+    "after": "31a0b7d7a0aba4930f925a69532ff53cc998fdcc4cdc941ad091abd92c07c5fc"
+  },
+  {
+    "file": "src/core/ps5_diag.cpp",
+    "before": "595059c189fdb8b0fa4e3976dfb911f413ae092c023a5c6499ce53669953a026",
+    "after": "bd7726c521c3adb6a165b42596252f8d745b975f5938459c6db438ac4d2de49c"
+  },
+  {
+    "file": "src/ui/rex_app.cpp",
+    "before": "4215defffaddf4043ab7349a7e732eaf89ac70a541a08d31d73c0af8971202ab",
+    "after": "2d0117a91f155bf608b27142fcb87c670263e3e675d604933ce68c62cf29dbbc"
+  },
+  {
+    "file": "include/rex/audio/ps4_audio_core_policy.h",
+    "before": null,
+    "after": "a1073ee08036810a72c1d15e0704016e97fb0cbbacc376d6295e513668dcf864"
+  }
+]

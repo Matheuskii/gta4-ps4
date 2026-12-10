@@ -1,0 +1,21 @@
+--- /workspaces/ps4-work/slim-v3.23-audio/before/wmaprodec.c	2026-12-09 18:34:35.951112999 +0000
++++ glue/rexglue-sdk-main/thirdparty/FFmpeg/libavcodec/wmaprodec.c	2026-12-09 18:38:09.698103872 +0000
+@@ -549,8 +549,16 @@
+     if (!s->fdsp)
+         return AVERROR(ENOMEM);
+ 
+-    /** init MDCT, FIXME: only init needed sizes */
+-    for (i = 0; i < WMAPRO_BLOCK_SIZES; i++)
++    /** Raw XMA frames have exactly 512 samples; decode_subframe_length()
++     * rejects blocks larger than that. Do not build unreachable MDCTs for
++     * 1024..8192-sample blocks on PS4. Leave other codecs unchanged.
++     * The unused contexts are zero-initialized and decode_end is null-safe. */
++    int mdct_count = WMAPRO_BLOCK_SIZES;
++#if defined(__ORBIS__) && !defined(REX_PS4_XMA_FULL_MDCT)
++    if (avctx->codec_id == AV_CODEC_ID_XMAFRAMES && s->samples_per_frame == 512)
++        mdct_count = av_log2(s->samples_per_frame) - WMAPRO_BLOCK_MIN_BITS + 1;
++#endif
++    for (i = 0; i < mdct_count; i++)
+         ff_mdct_init(&s->mdct_ctx[i], WMAPRO_BLOCK_MIN_BITS+1+i, 1,
+                      1.0 / (1 << (WMAPRO_BLOCK_MIN_BITS + i - 1))
+                      / (1ll << (s->bits_per_sample - 1)));

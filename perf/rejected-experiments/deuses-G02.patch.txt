@@ -1,0 +1,22 @@
+--- /workspaces/ps4-work/slim-deuses/before/generated/gta4_recomp.66.cpp	2026-12-08 02:24:32.733617721 +0000
++++ glue/rexglue-sdk-main/gta4-recomp/generated/gta4_recomp.66.cpp	2026-12-08 02:24:32.767617723 +0000
+@@ -71594,7 +71594,9 @@
+ 	// vor v13,v13,v12
+ 	simde_mm_store_si128((simde__m128i*)v13.u8, simde_mm_or_si128(simde_mm_load_si128((simde__m128i*)v13.u8), simde_mm_load_si128((simde__m128i*)v12.u8)));
+ 	// vcmpgefp. v13,v13,v10
++#if !REX_PLATFORM_PS4 || defined(REX_PS4_GUEST_MEMORY_TRACE) || defined(REX_PS4_FLUSH_FLOW_OFF)
+ 	ctx.fpscr.enableFlushMode();
++#endif
+ 	simde_mm_store_ps(v13.f32, simde_mm_cmpge_ps(simde_mm_load_ps(v13.f32), simde_mm_load_ps(v10.f32)));
+ 	cr6.setFromMask(simde_mm_load_ps(v13.f32), 0xF);
+ 	// mfocrf r11,2
+@@ -71674,7 +71676,9 @@
+ 	// vor v13,v13,v12
+ 	simde_mm_store_si128((simde__m128i*)v13.u8, simde_mm_or_si128(simde_mm_load_si128((simde__m128i*)v13.u8), simde_mm_load_si128((simde__m128i*)v12.u8)));
+ 	// vcmpgefp. v9,v13,v10
++#if !REX_PLATFORM_PS4 || defined(REX_PS4_GUEST_MEMORY_TRACE) || defined(REX_PS4_FLUSH_FLOW_OFF)
+ 	ctx.fpscr.enableFlushMode();
++#endif
+ 	simde_mm_store_ps(v9.f32, simde_mm_cmpge_ps(simde_mm_load_ps(v13.f32), simde_mm_load_ps(v10.f32)));
+ 	cr6.setFromMask(simde_mm_load_ps(v9.f32), 0xF);
+ 	// mfocrf r11,2

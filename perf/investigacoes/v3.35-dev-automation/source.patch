@@ -1,0 +1,395 @@
+--- before/src/ui/windowed_app_main_sdl.cpp
++++ after/src/ui/windowed_app_main_sdl.cpp
+@@ -684,6 +684,12 @@
+ #include <thread>
+ #include <rex/frame_stats.h>
+ #include <rex/ps5_diag.h>
++#include <rex/ps4_dev_automation.h>
++#include <ctime>
++#include <unistd.h>
++REXCVAR_DEFINE_BOOL(ps4_dev_auto_benchmark, false, "PS4", "Automatically measure gameplay candidates");
++REXCVAR_DEFINE_INT32(ps4_dev_benchmark_seconds, 185, "PS4", "Automatic benchmark segment duration").range(60, 900);
++REXCVAR_DEFINE_BOOL(ps4_dev_remote_control, false, "PS4", "Allow bounded local diagnostic requests from the FTP bridge");
+ REXCVAR_DEFINE_BOOL(ps4_gpu_profile_on_boot, false, "PS4",
+     "Opt-in boot profile, enabling native timestamp capture before diagnostics policy is frozen")
+     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+@@ -737,6 +743,18 @@
+   ac_orbis_note(msg);
+ }
+ 
++static void Ps4DevStatus(uint64_t session, uint64_t ack, bool running, bool automatic,
++                         rex::ps4dev::Scene scene, uint64_t frame, int64_t now_ns) {
++  const char* tmp = "/data/LibertyRecomp/dev-status.part";
++  if (FILE* f = std::fopen(tmp,"w")) {
++    const int rc = std::fprintf(f, "%llu %llu %u %u %u %llu %lld slim-v3.35-dev-automation\n",
++        static_cast<unsigned long long>(session), static_cast<unsigned long long>(ack),
++        unsigned(running), unsigned(automatic), unsigned(scene),
++        static_cast<unsigned long long>(frame), static_cast<long long>(now_ns));
++    if (std::fclose(f)==0 && rc>0) std::rename(tmp,"/data/LibertyRecomp/dev-status.txt");
++  }
++}
++
+ static void Ps4Profiler() {
+   using namespace rex::ps5diag;
+   sceKernelDebugOutText(0, "[PS4 prof] thread started\n");
+@@ -749,6 +767,8 @@
+   auto counters_at = sampling_from + std::chrono::seconds(10);
+   uint64_t last[kCount] = {};
+   bool first_tick = true;
++  int64_t remote_profile_until=0;
++  bool was_sampling=false;
+   // (The loop also runs the 10 s reports and the audio core layout, so it
+   // keeps going with the sampler off; only the sampling stops.)
+   while (true) {
+@@ -756,7 +776,10 @@
+       rex::ps5diag::ApplyPs4AudioCoreLayout();
+       placement_at = now + std::chrono::seconds(1);
+     }
+-    const bool sampling = now >= sampling_from && REXCVAR_GET(ps4_cpu_sampler);
++    const bool sampling = now >= sampling_from &&
++        (REXCVAR_GET(ps4_cpu_sampler) || rex::frame_stats::NowNs()<remote_profile_until);
++    if (sampling && !was_sampling) report_at=now+std::chrono::seconds(15);
++    was_sampling=sampling;
+     std::this_thread::sleep_for(std::chrono::milliseconds(sampling ? 10 : 100));
+     if (sampling) ProfileTick();
+     if (sampling && REXCVAR_GET(ps4_slow_frame_report)) {
+@@ -791,6 +814,13 @@
+       static int64_t max_gap_ns = 0;
+       static double worst_second_fps = 1e9;
+       static uint64_t start_gaps = 0, start_silent = 0;
++      static rex::ps4dev::Controller dev;
++      static rex::ps4dev::WorstFrames worst;
++      static uint64_t dev_session=0, dev_ack=0, seen_epoch=0;
++      static int64_t epoch_ns=0, next_command_ns=0, next_status_ns=0, next_route_ns=0;
++      static uint64_t last_route_tick=0;
++      static rex::ps4dev::Scene previous_scene=rex::ps4dev::Scene::Unknown;
++      static bool dev_configured=false;
+       // [ps4 slim 17] A/B per game start (the route is ridden once per start).
+       static int variant = -1;  // -1: not chosen, 0: A, 1: B
+       if (variant < 0) {
+@@ -830,19 +860,64 @@
+       const uint64_t frames = rex::frame_stats::g_presents.load(std::memory_order_acquire);
+       const int64_t now_ns = rex::frame_stats::NowNs();
+       const uint64_t display_frames = rex::frame_stats::g_display_presents.load(std::memory_order_relaxed);
++      using rex::ps4dev::Scene;
++      using rex::ps4dev::Verb;
++      using rex::ps4dev::Action;
++      const auto epoch=rex::ps4dev::scene_epoch.load(std::memory_order_acquire);
++      const auto scene=static_cast<Scene>(rex::ps4dev::scene.load(std::memory_order_relaxed));
++      if (epoch!=seen_epoch) { seen_epoch=epoch; epoch_ns=now_ns; }
++      const bool fresh=epoch && now_ns-epoch_ns<2000000000ll;
++      const bool remote_enabled=REXCVAR_GET(ps4_dev_remote_control);
++      if (!dev_configured && epoch) {
++        dev_configured=true;
++        dev.enabled=REXCVAR_GET(ps4_dev_auto_benchmark);
++        dev_session=(uint64_t(std::time(nullptr))<<24) ^ uint64_t(now_ns) ^ uint64_t(getpid());
++        if (!dev_session) dev_session=1;
++        REXLOG_WARN("ps4 dev session: id={} frame={} monotonic-ns={} automatic={} remote={}",
++                    dev_session,frames,now_ns,dev.enabled,remote_enabled);
++      }
++      Verb remote=Verb::Invalid;
++      bool ack_changed=false;
++      if (dev_configured && remote_enabled && now_ns>=next_command_ns) {
++        next_command_ns=now_ns+1000000000ll;
++        if (FILE* f=std::fopen("/data/LibertyRecomp/dev-command.txt","r")) {
++          char line[128]{};
++          const bool read=std::fgets(line,sizeof(line),f)!=nullptr;
++          const bool complete=read && std::strchr(line,'\n') && std::fgetc(f)==EOF;
++          std::fclose(f);
++          rex::ps4dev::Command cmd;
++          if (complete && rex::ps4dev::ParseCommand(line,cmd) && cmd.session==dev_session && cmd.id>dev_ack) {
++            dev_ack=cmd.id; remote=cmd.verb; ack_changed=true;
++            if (remote==Verb::Profile) remote_profile_until=now_ns+int64_t(cmd.arg)*1000000000ll;
++            if (remote==Verb::Mark) REXLOG_WARN("ps4 dev marker: session={} id={} frame={} monotonic-ns={}",dev_session,dev_ack,frames,now_ns);
++            REXLOG_WARN("ps4 dev command: session={} id={} verb={} frame={}",dev_session,dev_ack,unsigned(remote),frames);
++          }
++        }
++      }
++      const bool scene_changed=scene!=previous_scene;
++      if (dev_configured && scene_changed) {
++        REXLOG_WARN("ps4 dev scene: session={} state={} frame={} monotonic-ns={} fresh={}",dev_session,unsigned(scene),frames,now_ns,fresh);
++        previous_scene=scene;
++      }
++      const bool manual=toggles!=seen_toggles;
++      const auto action=dev.Tick(now_ns,scene,fresh,running,manual,remote,
++                                 unsigned(REXCVAR_GET(ps4_dev_benchmark_seconds)));
+       // Read the producer's actual frame intervals, not our 100 ms poll.
+       // Retain one spare ring entry for a concurrent unpublished write.
+       if (running && frames > last_frames) {
+         constexpr uint64_t history = rex::frame_stats::kHistory;
+         const uint64_t first = std::max(last_frames, frames >= history ? frames - history + 1 : 0);
+         uint32_t h100 = 0, h300 = 0, max_us = 0;
++        auto candidate_worst=worst;
+         for (uint64_t i = first; i < frames; ++i) {
+           const uint32_t us = rex::frame_stats::g_history_us[i % history].load(std::memory_order_relaxed);
+           h100 += us >= 100000; h300 += us >= 300000; max_us = std::max(max_us, us);
++          candidate_worst.Add(i+1,us);
+         }
+         const auto after = rex::frame_stats::g_presents.load(std::memory_order_acquire);
+         if (after >= first && after - first < history) {
+           lost_history += first - last_frames;
++          worst=candidate_worst;
+           over100 += h100; over300 += h300;
+           max_gap_ns = std::max(max_gap_ns, int64_t(max_us) * 1000);
+         } else {
+@@ -850,9 +925,9 @@
+         }
+         last_frames = frames;
+       }
+-      if (toggles != seen_toggles) {
+-        seen_toggles = toggles;
+-        if (!running) {
++      seen_toggles=toggles;
++      if (action!=Action::None) {
++        if (action==Action::Start && !running) {
+           running = true;
+           ++number;
+           start_frames = last_frames = second_frames = frames;
+@@ -860,17 +935,25 @@
+           start_display = display_frames;
+           lost_history = 0;
+           over100 = over300 = 0;
++          worst={};
++          next_route_ns=now_ns;
++          last_route_tick=0;
+           max_gap_ns = 0;
+           worst_second_fps = 1e9;
+           start_gaps = rex::ps5diag::g_audio_gaps_total.load(std::memory_order_relaxed);
+           start_silent = rex::ps5diag::g_audio_silent_frames_total.load(std::memory_order_relaxed);
+           Ps4RadvBenchmarkMarker("start", number, frames, 0.0);
++          REXLOG_WARN("ps4 dev benchmark start: session={} number={} mode={} scene={} frame={} monotonic-ns={}",
++                      dev_session,number,dev.owned?"auto":manual?"manual":"remote",unsigned(scene),frames,now_ns);
+           REXLOG_WARN("ps4 benchmark {}: started at frame {}; variant {} (global lock: {})", number,
+                       frames,
+                       REXCVAR_GET(ps4_ab_test) ? (variant == 1 ? "B" : "A") : "-",
+                       rex::thread::global_critical_region::mutex().mode.load() ? "spin" : "pthread mutex");
+-        } else {
++        } else if (running && action==Action::Stop) {
+           running = false;
++          for (const auto& e:worst.entries) if(e.us)
++            REXLOG_WARN("ps4 dev worst: session={} number={} frame={} us={}",dev_session,number,e.frame,e.us);
++          REXLOG_WARN("ps4 dev benchmark stop: session={} number={} scene={} frame={} monotonic-ns={}",dev_session,number,unsigned(scene),frames,now_ns);
+           const double seconds = double(now_ns - start_ns) / 1e9;
+           const double fps = seconds > 0 ? double(frames - start_frames) / seconds : 0.0;
+           Ps4RadvBenchmarkMarker("stop", number, frames, seconds);
+@@ -891,13 +974,30 @@
+               double(silent) * 256.0 / 48000.0);
+         }
+       }
++      if (dev_configured && remote_enabled &&
++          (ack_changed || action!=Action::None || scene_changed || now_ns>=next_status_ns)) {
++        next_status_ns=now_ns+30000000000ll;
++        Ps4DevStatus(dev_session,dev_ack,running,dev.enabled,scene,frames,now_ns);
++      }
+       if (running) {
++        if (fresh && scene==Scene::Candidate && now_ns>=next_route_ns) {
++          rex::ps4dev::RoutePoint point;
++          next_route_ns=now_ns+2000000000ll;
++          if (rex::ps4dev::ReadRoute(point) && point.tick_ms!=last_route_tick) {
++            last_route_tick=point.tick_ms;
++            REXLOG_WARN("ps4 dev route: session={} number={} frame={} monotonic-ns={} x={:.2f} y={:.2f} z={:.2f} vehicle={} wanted={} episode={}",
++                        dev_session,number,frames,now_ns,point.x,point.y,point.z,
++                        bool(point.flags&2), (point.flags>>2)&7, (point.flags>>8)&255);
++          }
++        }
+         // An interim line every 30 s, so a stop that never comes loses nothing.
+         static int64_t last_interim_ns = 0;
+         if (now_ns - std::max(start_ns, last_interim_ns) >= 30000000000ll) {
+           last_interim_ns = now_ns;
+           const double seconds = double(now_ns - start_ns) / 1e9;
+           Ps4RadvBenchmarkMarker("progress", number, frames, seconds);
++          for (const auto& e:worst.entries) if(e.us)
++            REXLOG_WARN("ps4 dev worst: session={} number={} frame={} us={}",dev_session,number,e.frame,e.us);
+           REXLOG_WARN("ps4 benchmark display: number={} frame={} display-frames={} display-fps={:.2f} history-lost={} method=producer-ring",
+                       number, frames, display_frames - start_display,
+                       seconds > 0 ? double(display_frames - start_display) / seconds : 0.0, lost_history);
+--- before/src/ui/rex_app.cpp
++++ after/src/ui/rex_app.cpp
+@@ -176,7 +176,7 @@
+ bool ReXApp::OnInitialize() {
+ #if REX_PLATFORM_PS4
+   mkdir("/data/LibertyRecomp/logs", 0777);
+-  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.34-structural");
++  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.35-dev-automation");
+ #endif
+   if (!SetupEnvironment()) {
+ #if REX_PLATFORM_PS4
+@@ -194,7 +194,7 @@
+     const auto path = fmt::format("/data/LibertyRecomp/logs/gta4-gpu-flight-{}.jsonl", stamp);
+     setenv("REX_GPU_FLIGHT_TRACE_PATH", path.c_str(), 0);
+   }
+-  REXLOG_WARN("ps4 build: slim-v3.34-structural config={} present={} tutorial-backdrop={} "
++  REXLOG_WARN("ps4 build: slim-v3.35-dev-automation config={} present={} tutorial-backdrop={} "
+               "timed-multiwait={} legacy-draw-diag={} draw-distance={} dynamic-lod={} min-factor={} shadow-min-indices={} gpu-capture-frame={} flight={} "
+               "pacing={} capture-split={} cpu-sampler={} texture-stall={} semaphore-history={} shadow-interval={}",
+               config_path_.string(), std::filesystem::exists(config_path_),
+@@ -337,6 +337,12 @@
+ 
+   // Late-phase logging
+   std::string log_file_cvar = REXCVAR_GET(log_file);
++#if REX_PLATFORM_PS4
++  if (!log_file_cvar.empty() && std::filesystem::path(log_file_cvar).is_relative()) {
++    log_file_cvar = (std::filesystem::path("/data/LibertyRecomp/logs") /
++                    std::filesystem::path(log_file_cvar).filename()).string();
++  }
++#endif
+   std::string log_level_str = REXCVAR_GET(log_level);
+   if (REXCVAR_GET(log_verbose) && log_level_str == "info")
+     log_level_str = "trace";
+--- before/gta4-recomp/src/gta4_sony_feedback.cpp
++++ after/gta4-recomp/src/gta4_sony_feedback.cpp
+@@ -12,6 +12,10 @@
+ #include <SDL3/SDL_timer.h>
+ #include <rex/input/input_trace.h>
+ #include <rex/runtime.h>
++#include <rex/platform.h>
++#if REX_PLATFORM_PS4
++#include <rex/ps4_dev_automation.h>
++#endif
+ 
+ #include "gta4_init.h"
+ #if !defined(GTA4_SONY_LEGACY_HOST)
+@@ -101,6 +105,7 @@
+ struct GuestSnapshot {
+   GTA4SonyLocalPlayer player{};
+   bool valid = false;
++  bool frontend = false;
+ };
+ 
+ // A scoped output pointer permits using the existing alias callback without
+@@ -149,9 +154,10 @@
+ #if !defined(GTA4_SONY_LEGACY_HOST)
+   title_owned = GTA4_TouchTitleInputOwned();
+ #endif
++  out.frontend = FrontendActive(base);
+   state.active = gta4::sony::GameplayOwned(
+       playing, REX_LOAD_U32(info + 1200), REX_LOAD_U32(kGameMode) == 1,
+-      REX_LOAD_U32(ped + 2496), FrontendActive(base), PhoneVisible(base),
++      REX_LOAD_U32(ped + 2496), out.frontend, PhoneVisible(base),
+       REX_LOAD_U32(kMinigame) != 0, title_owned || REX_LOAD_U32(kCutscene) != 0);
+   state.gestures_owned = state.active;
+   const uint32_t aim = kGameplayControl + kActionArray + 6 * kActionStride;
+@@ -263,6 +269,14 @@
+   const auto snapshot = ReadSnapshot(context, base);
+   const auto options = sony::GetOptions();
+   const uint64_t now = SDL_GetTicks();
++#if REX_PLATFORM_PS4
++  const auto& local=snapshot.player;
++  rex::ps4dev::Publish(snapshot.valid && snapshot.frontend,
++                       snapshot.valid && local.state.active, false);
++  rex::ps4dev::PublishRoute(now,snapshot.valid && local.state.active && local.position_valid,
++      local.position[0],local.position[1],local.position[2],
++      local.state.in_vehicle,unsigned(local.state.wanted),unsigned(local.state.episode));
++#endif
+   std::array<sony::Input, 4> input;
+   for (uint32_t user = 0; user < input.size(); ++user) {
+     input[user] = sony::GetService().Consume(user, now, options);
+--- /dev/null
++++ after/include/rex/ps4_dev_automation.h
+@@ -0,0 +1,106 @@
++#pragma once
++#include <atomic>
++#include <cstdint>
++#include <cstdio>
++#include <cstring>
++#include <algorithm>
++#include <cmath>
++
++namespace rex::ps4dev {
++// Only the reviewed title input poll publishes these observations. No guest
++// pointers are read by the diagnostic thread. Unknown is deliberately distinct.
++enum class Scene : uint8_t { Unknown, Frontend, Candidate };
++inline std::atomic<uint8_t> scene{0};
++inline std::atomic<uint64_t> scene_epoch{0};
++inline void Publish(bool frontend, bool ped, bool blocked) {
++  scene.store(uint8_t(frontend ? Scene::Frontend : ped && !blocked ? Scene::Candidate : Scene::Unknown), std::memory_order_relaxed);
++  scene_epoch.fetch_add(1, std::memory_order_release);
++}
++// Coordinates are copied from the already validated guest-side Sony snapshot,
++// never from the diagnostic thread. One writer at a time; reader skips races.
++struct RoutePoint {float x=0,y=0,z=0; uint32_t flags=0; uint64_t tick_ms=0;};
++inline std::atomic_flag route_writer=ATOMIC_FLAG_INIT;
++inline std::atomic<uint64_t> route_seq{0}, route_tick{0};
++inline std::atomic<float> route_x{0},route_y{0},route_z{0};
++inline std::atomic<uint32_t> route_flags{0};
++inline void PublishRoute(uint64_t tick, bool valid, float x, float y, float z,
++                         bool vehicle, unsigned wanted, unsigned episode) {
++  if (tick<route_tick.load(std::memory_order_relaxed)+1000 ||
++      route_writer.test_and_set(std::memory_order_acquire)) return;
++  if (tick>=route_tick.load(std::memory_order_relaxed)+1000) {
++    route_seq.fetch_add(1,std::memory_order_acq_rel);
++    route_x.store(x,std::memory_order_relaxed);
++    route_y.store(y,std::memory_order_relaxed);
++    route_z.store(z,std::memory_order_relaxed);
++    route_flags.store((valid && std::isfinite(x) && std::isfinite(y) && std::isfinite(z)?1u:0u) |
++                      (vehicle?2u:0u) | ((wanted&7u)<<2) | ((episode&255u)<<8),std::memory_order_relaxed);
++    route_tick.store(tick,std::memory_order_relaxed);
++    route_seq.fetch_add(1,std::memory_order_release);
++  }
++  route_writer.clear(std::memory_order_release);
++}
++inline bool ReadRoute(RoutePoint& out) {
++  const auto before=route_seq.load(std::memory_order_acquire);
++  if (!before || before&1) return false;
++  RoutePoint candidate{route_x.load(std::memory_order_relaxed),route_y.load(std::memory_order_relaxed),
++                       route_z.load(std::memory_order_relaxed),route_flags.load(std::memory_order_relaxed),
++                       route_tick.load(std::memory_order_relaxed)};
++  if (route_seq.load(std::memory_order_acquire)!=before || !(candidate.flags&1)) return false;
++  out=candidate; return true;
++}
++enum class Action { None, Start, Stop };
++enum class Verb { Invalid, Start, Stop, AutoOn, AutoOff, Profile, Mark, Status };
++inline Verb ParseVerb(const char* s) {
++  if (!std::strcmp(s,"start")) return Verb::Start;
++  if (!std::strcmp(s,"stop")) return Verb::Stop;
++  if (!std::strcmp(s,"auto-on")) return Verb::AutoOn;
++  if (!std::strcmp(s,"auto-off")) return Verb::AutoOff;
++  if (!std::strcmp(s,"profile")) return Verb::Profile;
++  if (!std::strcmp(s,"mark")) return Verb::Mark;
++  if (!std::strcmp(s,"status")) return Verb::Status;
++  return Verb::Invalid;
++}
++struct Command { uint64_t session=0, id=0; Verb verb=Verb::Invalid; unsigned arg=0; };
++inline bool ParseCommand(const char* line, Command& c) {
++  unsigned long long session=0,id=0; char word[16]{},extra=0; unsigned arg=0;
++  if (std::sscanf(line,"%llu %llu %15s %u %c",&session,&id,word,&arg,&extra)!=4 || !session || !id) return false;
++  const auto v=ParseVerb(word);
++  if (v==Verb::Invalid || (v==Verb::Profile ? (arg<20 || arg>60) : arg!=0)) return false;
++  c={uint64_t(session),uint64_t(id),v,arg}; return true;
++}
++// Pure controller, independently testable. Manual and automatic intervals
++// are separate. No inferred pause from low FPS: freezes must count.
++struct Controller {
++  bool enabled=false, owned=false, inhibited=false;
++  int64_t stable_ns=0, start_ns=0;
++  Scene last=Scene::Unknown;
++  Action Tick(int64_t now, Scene state, bool fresh, bool running, bool manual, Verb remote, unsigned duration) {
++    if (state!=last) { stable_ns=0; if (state!=Scene::Candidate) inhibited=false; last=state; }
++    if (state==Scene::Candidate && fresh) { if (!stable_ns) stable_ns=now; }
++    else if (!running) stable_ns=0;
++    if (remote==Verb::AutoOn) { enabled=true; inhibited=false; }
++    if (remote==Verb::AutoOff) { enabled=false; if (running && owned) { owned=false; return Action::Stop; } }
++    if (manual) { owned=false; inhibited=true; return running?Action::Stop:Action::Start; }
++    if (remote==Verb::Stop) { inhibited=true; owned=false; return running?Action::Stop:Action::None; }
++    if (remote==Verb::Start) { if (!running) { owned=false; return Action::Start; } return Action::None; }
++    if (running && owned && (state==Scene::Frontend || (fresh && state==Scene::Unknown) || now-start_ns>=int64_t(duration)*1000000000ll)) {
++      owned=false; stable_ns=0; return Action::Stop;
++    }
++    if (!running && enabled && !inhibited && state==Scene::Candidate && fresh && stable_ns && now-stable_ns>=5000000000ll) {
++      owned=true; start_ns=now; return Action::Start;
++    }
++    return Action::None;
++  }
++};
++struct WorstFrames {
++  struct Entry {uint64_t frame=0; uint32_t us=0;};
++  Entry entries[5]{};
++  void Add(uint64_t frame,uint32_t us) {
++    if (us<100000 || us<=entries[4].us) return;
++    for (unsigned j=0;j<5;++j) if(us>entries[j].us) {
++      for(unsigned i=4;i>j;--i) entries[i]=entries[i-1];
++      entries[j]={frame,us}; break;
++    }
++  }
++};
++} // namespace rex::ps4dev

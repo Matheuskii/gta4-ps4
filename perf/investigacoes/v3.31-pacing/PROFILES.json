@@ -1,0 +1,51 @@
+[
+  {
+    "name": "control",
+    "changes_vs_control": {},
+    "path": "testes/control/native.toml"
+  },
+  {
+    "name": "host-uncapped",
+    "changes_vs_control": {
+      "ps4_host_present_cap": 0
+    },
+    "path": "testes/host-uncapped/native.toml"
+  },
+  {
+    "name": "host-60",
+    "changes_vs_control": {
+      "ps4_host_present_cap": 60
+    },
+    "path": "testes/host-60/native.toml"
+  },
+  {
+    "name": "peak-sse",
+    "changes_vs_control": {
+      "ps4_audio_peak_sse": true
+    },
+    "path": "testes/peak-sse/native.toml"
+  },
+  {
+    "name": "wait-chain",
+    "changes_vs_control": {
+      "ps4_audio_profile": true,
+      "ps4_wait_trace": true
+    },
+    "path": "testes/wait-chain/native.toml"
+  },
+  {
+    "name": "cpu-sampler",
+    "changes_vs_control": {
+      "ps4_cpu_sampler": true,
+      "ps4_present_cadence_stats": false
+    },
+    "path": "testes/cpu-sampler/native.toml"
+  },
+  {
+    "name": "read-stats-off",
+    "changes_vs_control": {
+      "ps4_read_stats": false
+    },
+    "path": "testes/read-stats-off/native.toml"
+  }
+]

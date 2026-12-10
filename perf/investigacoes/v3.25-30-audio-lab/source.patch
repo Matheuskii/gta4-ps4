@@ -1,0 +1,234 @@
+--- a/gta4-recomp/src/gta4_audio_dsp_hooks.cpp
++++ b/gta4-recomp/src/gta4_audio_dsp_hooks.cpp
+@@ -7,6 +7,12 @@
+ #include <cstring>
+ 
+ #include <rex/hook.h>
++#if REX_PLATFORM_PS4
++#include <rex/cvar.h>
++#include <rex/audio/ps4_peak_window.h>
++REXCVAR_DEFINE_BOOL(ps4_audio_peak_sse, false, "Audio", "Experimental exact SSE4.1 prefix/suffix scan for the RAGE limiter")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++#endif
+ #include <simde/x86/sse.h>
+ #include <simde/x86/sse2.h>
+ #include <simde/x86/sse4.1.h>
+@@ -752,6 +758,14 @@
+           // max(abs_win[i .. i+20]) == max(suffix_max[i], prefix_max[i + 20]).
+           constexpr uint32_t kW = 21u;
+           constexpr uint32_t kN = 276u;
++#if REX_PLATFORM_PS4
++          // Integer max of nonnegative non-NaN IEEE bit patterns is exact.
++          // DAZ can change scalar comparisons on subnormals; keep legacy path then.
++          if (REXCVAR_GET(ps4_audio_peak_sse) && !(_mm_getcsr() & 0x40u)) {
++            rex::audio::peak::PrefixSuffix21(abs_win, prefix_max, suffix_max);
++          } else
++#endif
++          {
+           for (uint32_t k = 0; k < kN; ++k) {
+             prefix_max[k] = (k % kW == 0u) ? abs_win[k] : std::max(prefix_max[k - 1u], abs_win[k]);
+           }
+@@ -760,6 +774,7 @@
+             const uint32_t idx = k - 1u;
+             suffix_max[idx] =
+                 ((idx + 1u) % kW == 0u) ? abs_win[idx] : std::max(abs_win[idx], suffix_max[idx + 1u]);
++          }
+           }
+         }
+ 
+--- a/src/audio/xma_context.cpp
++++ b/src/audio/xma_context.cpp
+@@ -73,6 +73,8 @@
+ #endif
+ 
+ #if REX_PLATFORM_PS4
++REXCVAR_DEFINE_BOOL(ps4_xma_recycle_retire_batch, false, "Audio", "Experimental retain bounded retired pointer-vector capacity; never reuse codec state")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ REXCVAR_DEFINE_BOOL(ps4_xma_decoder_pool, true, "Audio",
+                     "PS4: fresh XMA decoders are opened (and old ones freed) on a helper thread "
+                     "ahead of time; the game's audio thread only swaps one in");
+@@ -155,10 +157,13 @@
+     return nullptr;
+   }
+   void Run() {
++    const bool recycle_batch = REXCVAR_GET(ps4_xma_recycle_retire_batch);
++    std::vector<AVCodecContext*> scratch;
+     std::unique_lock<std::mutex> lock(mutex_);
+     while (true) {
+       condition_.wait(lock, [this] { return !retired_.empty() || Short(); });
+       std::vector<AVCodecContext*> retired;
++      if (recycle_batch) scratch.swap(retired);
+       retired.swap(retired_);
+       Format* format = Short();
+       const int sample_rate = format ? format->sample_rate : 0;
+@@ -168,6 +173,12 @@
+       for (AVCodecContext* context : retired) {
+         rex::audio::profile::Span measured(rex::audio::profile::kPoolFree);
+         avcodec_free_context(&context);
++      }
++      if (recycle_batch) {
++        retired.clear();
++        // Bound retained capacity after an unusual burst; free outside lock.
++        if (retired.capacity() <= 256) scratch.swap(retired);
++        else std::vector<AVCodecContext*>().swap(retired);
+       }
+       AVCodecContext* fresh = nullptr;
+       if (format) {
+--- a/src/audio/xma_decoder.cpp
++++ b/src/audio/xma_decoder.cpp
+@@ -1,5 +1,9 @@
+ #if REX_PLATFORM_PS4
+ #include <rex/audio/ps4_audio_profile.h>
++#include <rex/audio/ps4_xma_mask.h>
++#include <rex/cvar.h>
++REXCVAR_DEFINE_BOOL(ps4_xma_sparse_kick, false, "Audio", "Experimental set-bit iteration preserving XMA kick order and completion")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ #endif
+ /**
+  ******************************************************************************
+@@ -367,11 +371,20 @@
+     // The context ID is a bit in the range of the entire context array.
+     uint32_t base_context_id = (r - XmaRegister::Context0Kick) * 32;
+     uint32_t kicked_value = value;
+-    for (int i = 0; value && i < 32; ++i, value >>= 1) {
+-      if (value & 1) {
+-        uint32_t context_id = base_context_id + i;
+-        auto& context = contexts_[context_id];
+-        context.Enable();
++#if REX_PLATFORM_PS4
++    const bool sparse = REXCVAR_GET(ps4_xma_sparse_kick);
++    if (sparse) {
++      ForXmaBits(value, [&](unsigned i) { contexts_[base_context_id+i].Enable(); });
++      value = 0;
++    } else
++#endif
++    {
++      for (int i = 0; value && i < 32; ++i, value >>= 1) {
++        if (value & 1) {
++          uint32_t context_id = base_context_id + i;
++          auto& context = contexts_[context_id];
++          context.Enable();
++        }
+       }
+     }
+     const uint32_t ready_word = r - XmaRegister::Context0Kick;
+@@ -394,9 +407,16 @@
+       // (game's audio) thread: the same "done when the kick returns" as below,
+       // without waking the decoder thread and being woken back for each one
+       // (~5 kicks a 5.3 ms sound frame; CII: ~12% of the mixing thread).
+-      for (int i = 0; kicked_value && i < 32; ++i, kicked_value >>= 1) {
+-        if (kicked_value & 1) {
+-          if (contexts_[base_context_id + i].Work()) PROFILE_XMA_FRAME_DECODED();
++      if (sparse) {
++        ForXmaBits(kicked_value, [&](unsigned i) {
++          if (contexts_[base_context_id+i].Work()) PROFILE_XMA_FRAME_DECODED();
++        });
++        kicked_value = 0;
++      } else {
++        for (int i = 0; kicked_value && i < 32; ++i, kicked_value >>= 1) {
++          if (kicked_value & 1) {
++            if (contexts_[base_context_id + i].Work()) PROFILE_XMA_FRAME_DECODED();
++          }
+         }
+       }
+     } else
+@@ -406,10 +426,18 @@
+     // Signal the decoder thread to start processing.
+     work_event_->Set();
+     // Block until the worker finishes, so the game sees updated context data.
+-    for (int i = 0; kicked_value && i < 32; ++i, kicked_value >>= 1) {
+-      if (kicked_value & 1) {
+-        uint32_t context_id = base_context_id + i;
+-        contexts_[context_id].WaitForWorkDone();
++#if REX_PLATFORM_PS4
++    if (sparse) {
++      ForXmaBits(kicked_value, [&](unsigned i) { contexts_[base_context_id+i].WaitForWorkDone(); });
++      kicked_value = 0;
++    } else
++#endif
++    {
++      for (int i = 0; kicked_value && i < 32; ++i, kicked_value >>= 1) {
++        if (kicked_value & 1) {
++          uint32_t context_id = base_context_id + i;
++          contexts_[context_id].WaitForWorkDone();
++        }
+       }
+     }
+     }
+--- a/src/ui/rex_app.cpp
++++ b/src/ui/rex_app.cpp
+@@ -176,7 +176,7 @@
+ bool ReXApp::OnInitialize() {
+ #if REX_PLATFORM_PS4
+   mkdir("/data/LibertyRecomp/logs", 0777);
+-  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.24-audio-diag");
++  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.25-30-audio-lab");
+ #endif
+   if (!SetupEnvironment()) {
+ #if REX_PLATFORM_PS4
+@@ -194,7 +194,7 @@
+     const auto path = fmt::format("/data/LibertyRecomp/logs/gta4-gpu-flight-{}.jsonl", stamp);
+     setenv("REX_GPU_FLIGHT_TRACE_PATH", path.c_str(), 0);
+   }
+-  REXLOG_WARN("ps4 build: slim-v3.24-audio-diag config={} present={} tutorial-backdrop={} "
++  REXLOG_WARN("ps4 build: slim-v3.25-30-audio-lab config={} present={} tutorial-backdrop={} "
+               "timed-multiwait={} legacy-draw-diag={} draw-distance={} dynamic-lod={} min-factor={} shadow-min-indices={} gpu-capture-frame={} flight={} "
+               "pacing={} capture-split={} cpu-sampler={} texture-stall={} semaphore-history={} shadow-interval={}",
+               config_path_.string(), std::filesystem::exists(config_path_),
+--- /dev/null
++++ b/include/rex/audio/ps4_peak_window.h
+@@ -0,0 +1,39 @@
++#pragma once
++// Fixed 276-sample abs window, width 21. Call only with non-NaN,
++// nonnegative IEEE754 values and DAZ disabled (guest original FP mode).
++#include <bit>
++#include <cstdint>
++#include <immintrin.h>
++#include <algorithm>
++namespace rex::audio::peak {
++inline void PrefixSuffix21(const float* in, float* prefix, float* suffix) noexcept {
++  constexpr unsigned n=276,w=21;
++  for(unsigned start=0;start<n;start+=w){
++    const unsigned end=std::min(start+w,n);
++    unsigned i=start;
++    __m128i carry=_mm_setzero_si128();
++    for(;i+4<=end;i+=4){
++      auto v=_mm_loadu_si128(reinterpret_cast<const __m128i*>(in+i));
++      v=_mm_max_epu32(v,_mm_slli_si128(v,4));
++      v=_mm_max_epu32(v,_mm_slli_si128(v,8));
++      v=_mm_max_epu32(v,carry);
++      _mm_storeu_si128(reinterpret_cast<__m128i*>(prefix+i),v);
++      carry=_mm_shuffle_epi32(v,0xff);
++    }
++    uint32_t c=uint32_t(_mm_cvtsi128_si32(carry));
++    for(;i<end;++i){c=std::max(c,std::bit_cast<uint32_t>(in[i]));prefix[i]=std::bit_cast<float>(c);}
++    i=end;carry=_mm_setzero_si128();
++    for(;i>=start+4;){
++      i-=4;
++      auto v=_mm_loadu_si128(reinterpret_cast<const __m128i*>(in+i));
++      v=_mm_max_epu32(v,_mm_srli_si128(v,4));
++      v=_mm_max_epu32(v,_mm_srli_si128(v,8));
++      v=_mm_max_epu32(v,carry);
++      _mm_storeu_si128(reinterpret_cast<__m128i*>(suffix+i),v);
++      carry=_mm_shuffle_epi32(v,0x00);
++    }
++    c=uint32_t(_mm_cvtsi128_si32(carry));
++    while(i>start){--i;c=std::max(c,std::bit_cast<uint32_t>(in[i]));suffix[i]=std::bit_cast<float>(c);}
++  }
++}
++} // namespace rex::audio::peak
+--- /dev/null
++++ b/include/rex/audio/ps4_xma_mask.h
+@@ -0,0 +1,12 @@
++#pragma once
++#include <bit>
++#include <cstdint>
++namespace rex::audio {
++template<class F> inline void ForXmaBits(uint32_t mask,F&& visit){
++ while(mask){
++  const unsigned bit=std::countr_zero(mask);
++  mask &= mask-1;
++  visit(bit);
++ }
++}
++} // namespace rex::audio

@@ -1,0 +1,32 @@
+[
+  {
+    "file": "gta4-recomp/src/gta4_audio_dsp_hooks.cpp",
+    "before": "3ff0082443625871be6444957da42c6562e9d69bfcca0e1ca934f0b29eb0a781",
+    "after": "223a19f8cdd98d801b93aab0e82a7842a8eca54bf81fe61f49d1409b570856e2"
+  },
+  {
+    "file": "src/audio/xma_context.cpp",
+    "before": "077ac2688b6fcface3e3203751b19dcc41068ed87641c208545b8ee1e25592e2",
+    "after": "d696d6f0d130dd81f2e0d4f89dc6749cd3f07b2e5010beecaf1b0bd5a4b3e9d6"
+  },
+  {
+    "file": "src/audio/xma_decoder.cpp",
+    "before": "b2d8ba8c28eeceec14fd1a8316d2a485e319af1b125feb4f6a19179b7071684a",
+    "after": "b4fb4836509fd6a73576932d8ae84add50368afcfca68f688932aa446f7266fa"
+  },
+  {
+    "file": "src/ui/rex_app.cpp",
+    "before": "4ad4374034a5767ae2761aa2ca5ffe6598b852ed0785e264debfa07cf02dd641",
+    "after": "fb7c7040dba0104bd009de051ec955be33d83632eeeae41e4912dfd3ff2b2e0c"
+  },
+  {
+    "file": "include/rex/audio/ps4_peak_window.h",
+    "before": null,
+    "after": "47aa674161d73585fd70e0b7c23332636be6db3f1ffad0e2ab4393b926b00e62"
+  },
+  {
+    "file": "include/rex/audio/ps4_xma_mask.h",
+    "before": null,
+    "after": "36e3a2e2c10be3e12eb4bc2d31f3afa41ebae138b4671730b4876ea265406209"
+  }
+]

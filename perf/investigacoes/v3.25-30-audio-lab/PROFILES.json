@@ -1,0 +1,72 @@
+[
+  {
+    "profile": "v3.25-mixer-helpers",
+    "key": "ps4_mixer_helpers",
+    "control": false,
+    "experiment": true,
+    "path": "testes/v3.25-mixer-helpers/native.toml"
+  },
+  {
+    "profile": "v3.26-peak-sse",
+    "key": "ps4_audio_peak_sse",
+    "control": false,
+    "experiment": true,
+    "path": "testes/v3.26-peak-sse/native.toml"
+  },
+  {
+    "profile": "v3.27-sparse-kick",
+    "key": "ps4_xma_sparse_kick",
+    "control": false,
+    "experiment": true,
+    "path": "testes/v3.27-sparse-kick/native.toml"
+  },
+  {
+    "profile": "v3.27-worker-sync",
+    "key": "ps4_xma_inline_decode",
+    "control": true,
+    "experiment": false,
+    "path": "testes/v3.27-worker-sync/native.toml"
+  },
+  {
+    "profile": "v3.28-retire-batch",
+    "key": "ps4_xma_recycle_retire_batch",
+    "control": false,
+    "experiment": true,
+    "path": "testes/v3.28-retire-batch/native.toml"
+  },
+  {
+    "profile": "v3.28-pool-eight",
+    "key": "ps4_xma_ready_per_format",
+    "control": 6,
+    "experiment": 8,
+    "path": "testes/v3.28-pool-eight/native.toml"
+  },
+  {
+    "profile": "v3.29-buffer-32",
+    "key": "ps5_audio_frames",
+    "control": 24,
+    "experiment": 32,
+    "path": "testes/v3.29-buffer-32/native.toml"
+  },
+  {
+    "profile": "v3.29-buffer-16",
+    "key": "ps5_audio_frames",
+    "control": 24,
+    "experiment": 16,
+    "path": "testes/v3.29-buffer-16/native.toml"
+  },
+  {
+    "profile": "v3.30-callback-core4",
+    "key": "ps4_audio_worker_cores",
+    "control": 0,
+    "experiment": 16,
+    "path": "testes/v3.30-callback-core4/native.toml"
+  },
+  {
+    "profile": "v3.30-priority-690",
+    "key": "ps4_audio_thread_priority",
+    "control": 0,
+    "experiment": 690,
+    "path": "testes/v3.30-priority-690/native.toml"
+  }
+]

@@ -1,0 +1,57 @@
+[
+  {
+    "file": "glue/rexglue-sdk-main/src/kernel/xboxkrnl/xboxkrnl_threading.cpp",
+    "rejected_sha256": "875896febc27ed0501b7ac76f262c0393ce20144b438667af7bbabcfc8b191cb",
+    "restored_sha256": "6a81c1582aa8df299b7e425ee73a85f667956afb341ef2f04fa03a504e585f2d"
+  },
+  {
+    "file": "glue/rexglue-sdk-main/src/kernel/xboxkrnl/xboxkrnl_rtl.cpp",
+    "rejected_sha256": "68607e1a2b8546a162287bed4406e64a15b568cfdf67e573240fb7854d615436",
+    "restored_sha256": "28d7e271cdecee297d4de9c354ed0c918dedc47e558c5873269e417d8f92114e"
+  },
+  {
+    "file": "glue/rexglue-sdk-main/src/ui/vulkan/vulkan_provider.cpp",
+    "rejected_sha256": "f1bd8ac820f079c3e9b9365c4ea0f5e101a695c6a29fa18c36fa93c40d1ff405",
+    "restored_sha256": "e058c6ef5f17660656515bd41a79fa37dbdb28f5e3674ef0ba66d2a214196e58"
+  },
+  {
+    "file": "glue/rexglue-sdk-main/gta4-recomp/generated/gta4_recomp.66.cpp",
+    "rejected_sha256": "2b3f7623b7d1f7bc1c95ea0d8d44138800848801942ee92425de5531d48e47e5",
+    "restored_sha256": "ca1f24dc5597ca64f247a86ccc40e216360d8b318659e734a7c2e611d39768f4"
+  },
+  {
+    "file": "glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.cpp",
+    "rejected_sha256": "a2e7d8ff891cd81cdabfc1c0dad2cfdde7e8f93b697b786a9371f18425e75845",
+    "restored_sha256": "881424417e4ad027275929fe3f97e85084d894eb4a33fe31d4200b2e208e90e0"
+  },
+  {
+    "file": "glue/rexglue-sdk-main/src/core/filesystem_posix.cpp",
+    "rejected_sha256": "7fa53df92cb2872ff4eca5a703f888e0f340aebdd1e9a47f21bad9387d051d3f",
+    "restored_sha256": "27d66581d44d3e2fd10917449463716a156be2e1003c37b398a83de5781c5e43"
+  },
+  {
+    "file": "glue/rexglue-sdk-main/src/ui/windowed_app_context_sdl.cpp",
+    "rejected_sha256": "99be1c1b9fcfbb928df6d738cfbcb347bf8bb70cd9c8612c995f5b7f520a4c30",
+    "restored_sha256": "a470db8883746adde2f794d21553aa92b1d1db82ab29bfd10546896c9f82a8f5"
+  },
+  {
+    "file": "glue/rexglue-sdk-main/gta4-recomp/src/gta4_native_hooks.cpp",
+    "rejected_sha256": "de0685f9c2024a0ba1395c8eee1bf6452e6ec5690e6ba361d1611081dcac9794",
+    "restored_sha256": "d6a4191d02624a332d26e6c1a8004f966f287ce1897aacd17bbaa8f35c21c3d1"
+  },
+  {
+    "file": "glue/rexglue-sdk-main/gta4-recomp/generated/gta4_recomp.73.cpp",
+    "rejected_sha256": "e92827bada2125436c6e82dee5b2c3811f1ecce8fc592af9d17a881dd6e36a63",
+    "restored_sha256": "8df6626c374681909f11b3a420c728edad08c76cef1fff9a54bd9cb8b1f07cbf"
+  },
+  {
+    "file": "glue/rexglue-sdk-main/gta4-recomp/generated/gta4_recomp.74.cpp",
+    "rejected_sha256": "f37e97a6e75fad9bee4c13da571ad9533ca47a1678c6a56abb9d759790c945f8",
+    "restored_sha256": "dcb7da82ac769952b25275440bed5b8f101b031b7cd389fbe4c7bae293d355ef"
+  },
+  {
+    "file": "glue/rexglue-sdk-main/gta4-recomp/generated/gta4_recomp.5.cpp",
+    "rejected_sha256": "929fa58ae1f411942ff486f0e2ebd2286b995e6d183c8a4b2474574e992bd518",
+    "restored_sha256": "cac23fda669a0b509da7f47ff2f7404a8eba7fb959ea66e0ab369f03562cee44"
+  }
+]

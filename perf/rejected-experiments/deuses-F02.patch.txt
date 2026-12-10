@@ -1,0 +1,45 @@
+--- /workspaces/ps4-work/slim-deuses/before/renderer/graphics_system.cpp	2026-12-08 02:03:44.224554841 +0000
++++ glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.cpp	2026-12-08 02:04:16.046556443 +0000
+@@ -35634,7 +35634,26 @@
+     // [ps5 port] Which passes the frame's draws are in, every ~20 s: every
+     // draw costs about the same on all three threads.
+     uint32_t total = 0, shadow = 0, water = 0, environment = 0, small_shadow = 0;
++#if REX_PLATFORM_PS4
++    // Count the already assembled stream, not original producer submissions.
++    // Coalesced Set* commands may no longer be individually visible here.
++    std::array<uint64_t, size_t(CommandType::kCommandBatch) + 1> kind_counts{};
++    uint64_t unknown_kinds = 0, command_bytes = 0, state_bytes = 0;
++    uint64_t payload_bytes = 0, constant_delta_bytes = 0, constant_prefix_bytes = 0;
++#endif
+     for (const NativeCommand& scan : current_frame_) {
++#if REX_PLATFORM_PS4
++      const size_t kind = size_t(scan.type);
++      if (kind < kind_counts.size()) ++kind_counts[kind];
++      else ++unknown_kinds;
++      command_bytes += scan.bytes.size();
++      state_bytes += scan.pending_state.size();
++      payload_bytes += scan.payload.size();
++      constant_delta_bytes += scan.shader_constant_delta.vertex_constants.payload.size();
++      constant_delta_bytes += scan.shader_constant_delta.pixel_constants.payload.size();
++      constant_prefix_bytes += uint64_t(scan.vertex_constants_upload_bytes) +
++                               scan.pixel_constants_upload_bytes;
++#endif
+       if (scan.type != CommandType::kDrawPrimitive && scan.type != CommandType::kDrawPrimitiveUp &&
+           scan.type != CommandType::kDrawIndexedPrimitive)
+         continue;
+@@ -35662,6 +35681,15 @@
+       }
+     }
+ #if REX_PLATFORM_PS4
++    std::string kinds;
++    for (size_t k = 0; k < kind_counts.size(); ++k) {
++      if (kind_counts[k]) kinds += fmt::format(" {}:{}", k, kind_counts[k]);
++    }
++    REXLOG_WARN("ps4 assembled census: frame={} commands={} unknown={} command-bytes={} "
++                "pending-state-bytes={} payload-bytes={} constant-delta-bytes={} "
++                "constant-prefix-requested-bytes={} kinds={}",
++                submitted_frame, current_frame_.size(), unknown_kinds, command_bytes,
++                state_bytes, payload_bytes, constant_delta_bytes, constant_prefix_bytes, kinds);
+     REXLOG_WARN(
+ #else
+     REXLOG_INFO(

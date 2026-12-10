@@ -1,0 +1,26 @@
+--- /workspaces/ps4-work/slim-deuses/before/ui/vulkan_provider.cpp	2026-12-08 02:16:20.810592946 +0000
++++ glue/rexglue-sdk-main/src/ui/vulkan/vulkan_provider.cpp	2026-12-08 02:16:20.843592947 +0000
+@@ -74,6 +74,11 @@
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ REXCVAR_DEFINE_BOOL(ps4_radv_trace, false, "UI/Vulkan", "Enable verbose RADV submission tracing")
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++// Optional private RADV archive extension; stock SDK archives remain linkable.
++extern "C" void radv_orbis_set_same_shader_prefetch(bool enabled) __attribute__((weak));
++REXCVAR_DEFINE_BOOL(ps4_radv_same_shader_prefetch, false, "UI/Vulkan",
++                    "Experimental GFX7: avoid repeated prefetch hints for identical shader objects")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ REXCVAR_DEFINE_BOOL(ps4_radv_count_api, false, "UI/Vulkan", "Enable optional fine-grain RADV API counters")
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ REXCVAR_DEFINE_UINT32(ps4_gpu_arena_mib, 1536, "UI/Vulkan",
+@@ -102,6 +107,11 @@
+                                                        const bool with_dynamic_rendering) {
+ #if REX_PLATFORM_PS4
+   Ps4VulkanInitTrace("provider-create-begin");
++  const bool same_shader_prefetch = REXCVAR_GET(ps4_radv_same_shader_prefetch);
++  if (radv_orbis_set_same_shader_prefetch)
++    radv_orbis_set_same_shader_prefetch(same_shader_prefetch);
++  REXLOG_WARN("ps4 radv same-shader prefetch: requested={} available={}",
++              same_shader_prefetch, radv_orbis_set_same_shader_prefetch != nullptr);
+   if (REXCVAR_GET(ps4_radv_file_log)) {
+     setenv("MESA_LOG", "file", 1);
+     setenv("MESA_LOG_LEVEL", "info", 1);

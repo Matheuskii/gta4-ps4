@@ -1,0 +1,35 @@
+#pragma once
+#include <array>
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+namespace rex::system {
+// Keep retained objects alive across the wait and any APC delivery. The raw
+// array has the correct pointer type, without aliasing the object_ref layout.
+template <typename T, typename Ref, size_t InlineCount = 64>
+class WaitObjectBatch {
+ public:
+  explicit WaitObjectBatch(size_t count) : overflow_(count > InlineCount) {}
+  void Push(Ref&& ref) {
+    T* ptr = ref.get();
+    if (overflow_) {
+      large_owners_.push_back(std::move(ref));
+      large_raw_.push_back(ptr);
+    } else {
+      owners_[size_] = std::move(ref);
+      raw_[size_] = ptr;
+    }
+    ++size_;
+  }
+  T** data() { return overflow_ ? large_raw_.data() : raw_.data(); }
+  size_t size() const { return size_; }
+ private:
+  bool overflow_;
+  size_t size_ = 0;
+  std::array<Ref, InlineCount> owners_{};
+  std::array<T*, InlineCount> raw_;
+  std::vector<Ref> large_owners_;
+  std::vector<T*> large_raw_;
+};
+}  // namespace rex::system

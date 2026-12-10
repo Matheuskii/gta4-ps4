@@ -1,0 +1,129 @@
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.cpp
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.cpp
+@@ -255,6 +255,9 @@
+                       "Bound current-frame exact pipeline prewarm attempts; 0 disables").range(0,32);
+ REXCVAR_DEFINE_BOOL(ps4_worker_stream_memo, true, "PS4",
+                     "Reuse immutable vertex input stream masks on the assembly worker");
++REXCVAR_DEFINE_UINT32(ps4_ring_prefix_mode, 0, "PS4",
++    "0 control; 1 count same-version larger-prefix opportunities; 2 reuse immutable prefix")
++    .range(0,2).lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+ REXCVAR_DEFINE_BOOL(ps4_worker_identity_first, true, "PS4",
+                     "Avoid constant prefix hashing on proven ring identity hits");
+ REXCVAR_DEFINE_UINT32(ps4_pipeline_recipe_scan, 48, "PS4",
+@@ -12430,6 +12433,10 @@
+     REXLOG_WARN("ps4 ring memo: serial={} identity={} content={} copies={} bytes={} collisions={}",
+         worker_ring_serial_, worker_ring_identity_hits_, worker_ring_content_hits_,
+         worker_ring_copies_, worker_ring_copy_bytes_, worker_ring_collisions_);
++    if (REXCVAR_GET(ps4_ring_prefix_mode))
++      REXLOG_WARN("ps4 ring prefix: serial={} opportunities={} reused={} logical-bytes={} audit-copies={} audit-bytes={}",
++          worker_ring_serial_, ps4_ring_prefix_opportunities_, ps4_ring_prefix_reuses_,
++          ps4_ring_prefix_bytes_, ps4_ring_prefix_audit_copies_, ps4_ring_prefix_audit_bytes_);
+     REXLOG_WARN("ps4 worker streams: serial={} hits={} misses={}",
+         worker_ring_serial_, ps4_stream_memo_hits_, ps4_stream_memo_misses_);
+     REXLOG_WARN("ps4 permanent constants: serial={} hits={} admits={} bytes={} saved={}",
+@@ -12453,6 +12460,9 @@
+   std::lock_guard lock(worker_ring_mutex_);
+   if (!worker_constant_ring_.mapping) return;
+   const bool partial = REXCVAR_GET(gta4_native_partial_constant_upload) && command.pipeline_state;
++#if REX_PLATFORM_PS4
++  const uint32_t prefix_mode = partial ? REXCVAR_GET(ps4_ring_prefix_mode) : 0;
++#endif
+   // Dynamic uniform offsets need the device's alignment (64 on Adreno).
+   const VkDeviceSize alignment = std::max<VkDeviceSize>(NativeConstantArenaAlignment(), 64);
+   const auto place = [&](uint32_t kind, const std::shared_ptr<const ConstantStateVersion>& version,
+@@ -12473,6 +12483,23 @@
+       ++worker_ring_identity_hits_;
+       return last.offset;
+     }
++#if REX_PLATFORM_PS4
++    // Only same-version, same-bank immutable bytes in this segment (or in the
++    // permanent region) qualify. Never extend or overwrite an existing upload.
++    // The recorder reads the shader's original prefix; the larger upload
++    // contains it byte-for-byte. No hash equality is used as proof.
++    const bool larger_prefix = prefix_mode &&
++        Ps4RingLargerPrefix(last.version.get(), version.get(),
++                           last.kind, kind, last.bytes, bytes, last.offset);
++    if (larger_prefix) {
++      ++ps4_ring_prefix_opportunities_;
++      if (prefix_mode == 2) {
++        ++ps4_ring_prefix_reuses_;
++        ps4_ring_prefix_bytes_ += bytes;
++        return last.offset;
++      }
++    }
++#endif
+     auto& memo = worker_ring_identity_[
+         ((reinterpret_cast<uintptr_t>(version.get()) >> 6) ^
+          (bytes >> 4) ^ (kind * 127u)) & (worker_ring_identity_.size() - 1)];
+@@ -12531,6 +12558,12 @@
+         rex::round_up(std::max<VkDeviceSize>(worker_ring_cursor_, alignment), alignment);
+     if (cursor + bytes > kWorkerRingSegmentBytes) return 0;
+     const VkDeviceSize offset = VkDeviceSize(worker_ring_segment_) * kWorkerRingSegmentBytes + cursor;
++#if REX_PLATFORM_PS4
++    if (prefix_mode == 1 && larger_prefix) {
++      ++ps4_ring_prefix_audit_copies_;
++      ps4_ring_prefix_audit_bytes_ += bytes;
++    }
++#endif
+     SwapGuestConstantWords(worker_constant_ring_.mapping + offset, materialized->data(), bytes);
+     worker_ring_cursor_ = cursor + bytes;
+     ++worker_ring_copies_;
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.h
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.h
+@@ -11,6 +11,7 @@
+ #include "native_owned_commands.h"
+ #include "native_snapshot_resource.h"
+ #include "native_permanent_constant_cache.h"
++#include "native_ps4_ring_prefix.h"
+ 
+ #include <array>
+ #include <chrono>
+@@ -3063,6 +3064,8 @@
+   uint64_t ps4_permanent_hits_=0, ps4_permanent_admits_=0, ps4_permanent_saved_bytes_=0;
+   uint64_t worker_ring_identity_hits_ = 0, worker_ring_content_hits_ = 0;
+   uint64_t worker_ring_copies_ = 0, worker_ring_copy_bytes_ = 0, worker_ring_collisions_ = 0;
++  uint64_t ps4_ring_prefix_opportunities_=0, ps4_ring_prefix_reuses_=0, ps4_ring_prefix_bytes_=0;
++  uint64_t ps4_ring_prefix_audit_copies_=0, ps4_ring_prefix_audit_bytes_=0;
+   // Recorder-thread: the ring frame of the frame being recorded.
+   uint32_t recording_ring_serial_ = 0;
+   // Whether a frame holds kTemporalUpdate commands (the worker marks the
+--- /dev/null
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_native/native_ps4_ring_prefix.h
+@@ -0,0 +1,17 @@
++#pragma once
++#include <cstdint>
++
++namespace rex::graphics::gta4_native {
++// Caller owns both versions, has validated requested materialized bytes and
++// reset last on the current ring segment boundary. Same kind and version
++// are mandatory: neither a hash nor a recycled address is sufficient.
++inline constexpr bool Ps4RingLargerPrefix(const void* stored_version,
++                                          const void* requested_version,
++                                          uint32_t stored_kind, uint32_t requested_kind,
++                                          uint32_t stored_bytes, uint32_t requested_bytes,
++                                          uint32_t stored_offset) noexcept {
++  return stored_version && stored_version == requested_version &&
++         stored_kind == requested_kind && stored_offset && requested_bytes &&
++         stored_bytes > requested_bytes;
++}
++}  // namespace rex::graphics::gta4_native
+--- a/glue/rexglue-sdk-main/src/ui/rex_app.cpp
++++ b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
+@@ -176,7 +176,7 @@
+ bool ReXApp::OnInitialize() {
+ #if REX_PLATFORM_PS4
+   mkdir("/data/LibertyRecomp/logs", 0777);
+-  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.32-audio-core");
++  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.33-ring-prefix");
+ #endif
+   if (!SetupEnvironment()) {
+ #if REX_PLATFORM_PS4
+@@ -194,7 +194,7 @@
+     const auto path = fmt::format("/data/LibertyRecomp/logs/gta4-gpu-flight-{}.jsonl", stamp);
+     setenv("REX_GPU_FLIGHT_TRACE_PATH", path.c_str(), 0);
+   }
+-  REXLOG_WARN("ps4 build: slim-v3.32-audio-core config={} present={} tutorial-backdrop={} "
++  REXLOG_WARN("ps4 build: slim-v3.33-ring-prefix config={} present={} tutorial-backdrop={} "
+               "timed-multiwait={} legacy-draw-diag={} draw-distance={} dynamic-lod={} min-factor={} shadow-min-indices={} gpu-capture-frame={} flight={} "
+               "pacing={} capture-split={} cpu-sampler={} texture-stall={} semaphore-history={} shadow-interval={}",
+               config_path_.string(), std::filesystem::exists(config_path_),

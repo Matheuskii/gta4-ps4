@@ -1,0 +1,182 @@
+# Experimental PS4 Slim profile. The game reads /data/LibertyRecomp/native.toml at startup.
+guest_cache_device = false
+log_level = "warn"
+log_file = "/data/LibertyRecomp/logs/teste-v3.22-audio-sampler.log"
+log_flush_interval = 2
+log_max_file_size_mb = 16
+log_max_files = 12
+gta4_ps4_trace = false
+ps4_cpu_sampler = true
+# Avoid synchronous diagnostic CSV writes while streaming during play.
+ps4_streaming_auto_trace = false
+gta4_native_frame_timeline = false
+ps4_fps_counter = true
+ps4_help_backdrop = true
+ps4_timed_multiwait_events = true
+ps4_gpu_capture_frame = 0
+ps4_legacy_draw_diagnostics = false
+# Retain pacing summaries; expensive producer and texture tracing are opt-in.
+ps4_frame_pacing_stats = true
+ps4_semaphore_history = false
+ps4_texture_stall_stats = false
+# Enable only for a short command timing and draw-count capture.
+ps4_capture_split = false
+# Keep cache persistence, but reduce competing CPU / I/O during play.
+ps4_pipeline_checkpoint_seconds = 120
+# Keep speculative work bounded; demand pipelines retain the exact fallback.
+ps4_pipeline_speculative_jobs = 8
+ps4_pipeline_stall_counters = false
+ps4_stall_probe = false
+ps4_trace_wait_dispatch = false
+
+# Console texture upload path and memory budgets from the release profile.
+gta4_native_gpu_detile = true
+ps4_gpu_arena_mib = 1536
+gta4_native_texture_memory_limit_mb = 384
+
+# Fixed original draw distance for visual correctness reference.
+gta4_frame_limit = 30
+gta4_draw_distance_scale = 1.0
+gta4_dynamic_draw_distance = false
+gta4_dynamic_draw_distance_min = 0.8
+# Leave reflection rates under the explicit settings below.
+gta4_fps_guard = 0
+
+# Scale ambient traffic, parked cars and pedestrians in busy streets.
+gta4_traffic_density_scale = 0.35
+gta4_parked_car_density_scale = 0.35
+gta4_ped_density_scale = 0.35
+gta4_scenario_ped_density_scale = 0.5
+
+# Keep the sun shadow map synchronized with camera movement.
+gta4_native_shadow_interval = 1
+gta4_shadow_map_base_size = 256
+gta4_shadow_distance_scale = 1.0
+# Cull the smallest indexed shadow draws before capture; update both cascades every frame.
+gta4_native_shadow_min_indices = 300
+gta4_shadow_cascade_count = 2
+gta4_reflection_resolution = "original"
+ps5_environment_reflection_every = 4
+ps5_water_reflection_every = 2
+gta4_native_anti_aliasing = "fxaa"
+gta4_motion_blur = false
+
+# Leave the game mixer on core 5. Its callback can also use core 4.
+ps4_audio_worker_extra_cores = 16
+
+# Streaming isolation test: all other settings identical to main profile.
+gta4_streaming_modern = false
+
+# Expensive audit and phase timings disabled after v3.15 baseline; ordinary watch and pacing remain.
+ps4_texture_full_audit = false
+ps4_recorder_stall_split = false
+gta4_streaming_deadline_order = false
+gta4_streaming_budget_scale = 1.0
+
+gta4_native_gpu_detile_validate = false
+
+ps4_mixer_helpers = false
+
+ps4_periodic_frame_trace = false
+
+ps4_opening_draw_trace = false
+
+ps4_read_cache_mb = 64
+
+ps4_read_stats = true
+
+ps4_malloc_lock_spin_only = false
+
+ps4_short_waits = false
+
+ps4_global_lock_spin = false
+
+ps4_ab_test = false
+
+ps4_renderer_one_module = false
+
+ps4_renderer_priority = 0
+
+ps4_guest_raised_priority = 0
+
+ps4_native_qsort = true
+
+ps4_native_aes = true
+
+ps4_native_atof = true
+
+ps4_native_pool_find = true
+
+ps4_native_guest_fma = true
+
+ps4_audio_mix_wait_spin_us = -1
+
+ps4_freeze_snapshots = false
+
+ps4_main_stack_on_freeze = false
+
+ps4_slow_frame_report = false
+
+ps4_slow_recorder_ms = 0
+
+ps4_wait_trace = false
+
+ps4_xma_ready_per_format = 6
+
+ps4_native_biquad = true
+ps4_native_reverb = false
+
+ps4_ring_aware_constants = true
+
+ps4_constant_arena_recycle = true
+
+ps4_preventive_memory_pressure = true
+
+ps4_persistent_buffer_budget_mb = 0
+
+ps4_cached_binding_reuse = true
+
+ps4_radv_file_log = true
+
+ps4_radv_dead_pointer_check = false
+
+ps4_radv_trace = false
+
+ps4_radv_trace_submits = 8
+
+ps4_radv_count_api = false
+
+ps4_image_suballocation = true
+
+ps4_exact_indexed_bindings = true
+
+ps4_va_preventive = true
+
+ps4_hdr_suballocation = false
+
+ps4_host_present_cap = 30
+
+ps4_pipeline_recipe_scan = 48
+
+ps4_hdr_allow_preferred_dedicated = false
+
+ps4_radv_va_linear = false
+
+ps4_radv_va_verify_index = false
+
+ps4_frame_pipeline_prewarm = 0
+
+ps4_worker_stream_memo = true
+
+ps4_worker_identity_first = true
+
+ps4_vertex_binding_runs = false
+
+ps4_endian_simd = true
+
+ps4_parallel_depth_pass = false
+
+# v3.22: bounded immutable cross-frame constants; optional experimental parallel/MDI.
+ps4_permanent_constants = true
+ps4_parallel_signatures = false
+ps4_mdi_mode = 0

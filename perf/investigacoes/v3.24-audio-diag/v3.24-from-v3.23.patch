@@ -1,0 +1,547 @@
+--- a/gta4-recomp/src/gta4_native_hooks.cpp
++++ b/gta4-recomp/src/gta4_native_hooks.cpp
+@@ -28,6 +28,9 @@
+ 
+ #include <rex/cvar.h>
+ #include <rex/frame_stats.h>
++#if REX_PLATFORM_PS4
++#include <rex/audio/ps4_audio_profile.h>
++#endif
+ #include <time.h>
+ #include <rex/diagnostics/policy.h>
+ 
+@@ -4910,6 +4913,7 @@
+ }  // namespace
+ 
+ extern "C" void sub_82191360(PPCContext& ctx, uint8_t* base) {
++  rex::audio::profile::Span measured(rex::audio::profile::kBarrier);
+   if (REXCVAR_GET(ps4_mixer_helpers)) {
+     JoinMixerGroup(ctx, base);
+     return;
+--- a/src/audio/audio_system.cpp
++++ b/src/audio/audio_system.cpp
+@@ -40,6 +40,7 @@
+ #include <rex/platform.h>
+ #if REX_PLATFORM_PS4
+ #include <rex/audio/ps4_cpu_window.h>
++#include <rex/audio/ps4_audio_profile.h>
+ #include <rex/ps4_stall_probe.h>
+ #endif
+ 
+@@ -172,6 +173,7 @@
+ #if REX_PLATFORM_PS4
+   rex::frame_stats::g_audio_worker_thread.store(reinterpret_cast<uintptr_t>(pthread_self()),
+                                                 std::memory_order_relaxed);
++  if (profile::Enabled()) profile::callback_tid.store(rex::thread::current_thread_system_id(),std::memory_order_relaxed);
+   ::Ps4RaiseAudioThreadPriority("worker");
+   rex::ps5diag::MarkAudioThread();  // (its own core: ps4_audio_core)
+ #endif
+@@ -261,8 +263,16 @@
+         const auto stall_mark = rex::ps4_probe::Begin();
+ #endif
+         const auto callback_begin = std::chrono::steady_clock::now();
+-        function_dispatcher_->Execute(worker_thread_->thread_state(), client_callback, args,
+-                                      rex::countof(args));
++        {
++#if REX_PLATFORM_PS4
++          profile::Span measured(profile::kCallback);
++#endif
++          function_dispatcher_->Execute(worker_thread_->thread_state(), client_callback, args,
++                                        rex::countof(args));
++        }
++#if REX_PLATFORM_PS4
++        if (profile::Enabled()) profile::last_callback_ns.store(rex::frame_stats::NowNs(),std::memory_order_relaxed);
++#endif
+ #if REX_PLATFORM_PS4
+         rex::ps4_probe::End(rex::ps4_probe::Kind::kMixer, stall_mark, index, client_callback);
+ #endif
+--- a/src/audio/ps5/ps5_audio_driver.cpp
++++ b/src/audio/ps5/ps5_audio_driver.cpp
+@@ -5,6 +5,9 @@
+ #include <rex/frame_stats.h>
+ #if REX_PLATFORM_PS4
+ #include <rex/audio/ps4_cpu_window.h>
++#include <rex/audio/ps4_audio_profile.h>
++#include <array>
++#include <limits>
+ #endif
+ 
+ #include <algorithm>
+@@ -102,6 +105,9 @@
+ }
+ 
+ void Ps5AudioDriver::SubmitFrame(uint32_t frame_ptr) {
++#if REX_PLATFORM_PS4
++  profile::Span measured(profile::kSubmit);
++#endif
+   const auto input_frame = memory_->TranslateVirtual<float*>(frame_ptr);
+   float* frame = nullptr;
+   {
+@@ -120,8 +126,13 @@
+   if (!frame) frame = new float[kFrameSamples];
+   std::memcpy(frame, input_frame, kFrameSamples * sizeof(float));
+   g_submitted_frames.fetch_add(1, std::memory_order_relaxed);
+-  std::lock_guard<std::mutex> guard(frames_mutex_);
+-  frames_queued_.push(frame);
++  {
++    std::lock_guard<std::mutex> guard(frames_mutex_);
++    frames_queued_.push(frame);
++  }
++#if REX_PLATFORM_PS4
++  if (profile::Enabled()) profile::last_submit_ns.store(rex::frame_stats::NowNs(),std::memory_order_relaxed);
++#endif
+ }
+ 
+ // sceAudioOutOutput blocks until the previous buffer has started playing, so
+@@ -143,6 +154,12 @@
+   uint64_t max_tick_present = 0;
+   uint32_t gap_run = 0, longest_gap = 0;
+   size_t peak_queue = 0;
++  const bool audio_profile = profile::Enabled();
++  size_t min_queue = std::numeric_limits<size_t>::max();
++  uint64_t queue_observations = 0, empty_observations = 0;
++  struct Gap { int64_t tick, mix, callback, submit, present_ns; uint64_t present; uint32_t frame_us; };
++  std::array<Gap,4> gap_records{};
++  size_t gap_records_count=0;
+ #endif
+   uint32_t gaps = 0, silent = 0, played = 0;
+   while (running_) {
+@@ -160,6 +177,11 @@
+       bool dequeue = !frames_queued_.empty();
+ #if REX_PLATFORM_PS4
+       peak_queue = std::max(peak_queue, frames_queued_.size());
++      if (audio_profile && started && !paused_.load(std::memory_order_relaxed)) {
++        min_queue = std::min(min_queue,frames_queued_.size());
++        ++queue_observations;
++        if (!dequeue) ++empty_observations;
++      }
+ #endif
+       if (dequeue) {
+         frame = frames_queued_.front();
+@@ -172,6 +194,12 @@
+       gaps += in_gap ? 0 : 1;
+ #if REX_PLATFORM_PS4
+       if (!in_gap) rex::ps5diag::g_audio_gaps_total.fetch_add(1, std::memory_order_relaxed);
++      if (audio_profile && !in_gap && gap_records_count<gap_records.size()) {
++        gap_records[gap_records_count++]={tick,profile::last_mix_ns.load(std::memory_order_relaxed),
++            profile::last_callback_ns.load(std::memory_order_relaxed),profile::last_submit_ns.load(std::memory_order_relaxed),
++            rex::frame_stats::g_last_present_ns.load(std::memory_order_relaxed),
++            rex::frame_stats::g_presents.load(std::memory_order_relaxed),rex::frame_stats::g_last_frame_us.load(std::memory_order_relaxed)};
++      }
+       rex::ps5diag::g_audio_silent_frames_total.fetch_add(1, std::memory_order_relaxed);
+ #endif
+       in_gap = true;
+@@ -202,6 +230,18 @@
+                   ps4::mix_cpu_us.exchange(0, std::memory_order_relaxed),
+                   ps4::callback_cpu_us.exchange(0, std::memory_order_relaxed),
+                   (tick - window_start_ns) / 1000);
++      if (audio_profile) {
++        REXAPU_WARN("ps4 audio-queue: stamp-ns={} observations={} min-before-pop={} empty={} gap-records={} gap-omitted={}",
++                    tick,queue_observations,queue_observations?min_queue:0,empty_observations,
++                    gap_records_count,gaps>gap_records_count?gaps-gap_records_count:0);
++        for (size_t i=0;i<gap_records_count;++i) {
++          const auto& g=gap_records[i];
++          REXAPU_WARN("ps4 audio-gap: tick-ns={} present={} last-mix-idle-ns={} last-callback-end-ns={} last-submit-ns={} last-present-ns={} last-frame-us={}",
++                      g.tick,g.present,g.mix,g.callback,g.submit,g.present_ns,g.frame_us);
++        }
++        min_queue=std::numeric_limits<size_t>::max();
++        queue_observations=empty_observations=gap_records_count=0;
++      }
+       window_start_ns = tick;
+       longest_gap = 0;
+       max_tick_us = 0;
+@@ -261,7 +301,12 @@
+       delete[] frame;  // abnormal surplus, never while holding the mutex
+       semaphore_->Release(1, nullptr);
+     }
+-    sceAudioOutOutput(port_, pcm);
++    {
++#if REX_PLATFORM_PS4
++      profile::Span measured(profile::kOutput);
++#endif
++      sceAudioOutOutput(port_, pcm);
++    }
+   }
+ }
+ 
+--- a/src/audio/xma_context.cpp
++++ b/src/audio/xma_context.cpp
+@@ -50,6 +50,7 @@
+ // https://github.com/koolkdev/libertyv/blob/master/libav_wrapper/xma2dec.c
+ 
+ #if REX_PLATFORM_PS4
++#include <rex/audio/ps4_audio_profile.h>
+ namespace rex::system {
+ void Ps4NoteAudioWait(uint32_t lr, uint32_t kind, uint64_t us);  // (xobject.cpp; audio threads only)
+ bool Ps4IsAudioThread();
+@@ -164,9 +165,13 @@
+       const int channels = format ? format->channels : 0;
+       AVCodec* codec = codec_;
+       lock.unlock();
+-      for (AVCodecContext* context : retired) avcodec_free_context(&context);
++      for (AVCodecContext* context : retired) {
++        rex::audio::profile::Span measured(rex::audio::profile::kPoolFree);
++        avcodec_free_context(&context);
++      }
+       AVCodecContext* fresh = nullptr;
+       if (format) {
++        rex::audio::profile::Span measured(rex::audio::profile::kPoolOpen);
+         fresh = avcodec_alloc_context3(codec);
+         if (fresh) {
+           fresh->sample_rate = sample_rate;
+@@ -255,6 +260,9 @@
+ }
+ 
+ bool XmaContext::Work() {
++#if REX_PLATFORM_PS4
++  profile::Span measured(profile::kWork);
++#endif
+   handoff::Span handoff_work("xma-work", id_, guest_ptr_);
+   if (!is_allocated() || !is_enabled()) {
+     return false;
+@@ -382,6 +390,9 @@
+ }
+ 
+ void XmaContext::ResetDecoderStreamLocked() {
++#if REX_PLATFORM_PS4
++  profile::Span measured(profile::kReset);
++#endif
+   // Invalidate the complete stream, including decoded-but-unconsumed samples.
+   // Actual codec allocation occurs lazily, after the new format is known.
+   decoder_reset_pending_ = true;
+@@ -661,6 +672,9 @@
+ }
+ 
+ int XmaContext::PrepareDecoder(int sample_rate, bool is_two_channel) {
++#if REX_PLATFORM_PS4
++  profile::Span measured(profile::kPrepare);
++#endif
+   sample_rate = GetSampleRate(sample_rate);
+   const int channels = is_two_channel ? 2 : 1;
+ #if REX_PLATFORM_PS4
+@@ -726,6 +740,9 @@
+ 
+ bool XmaContext::DecodePacket(AVCodecContext* av_context, const AVPacket* av_packet,
+                               AVFrame* av_frame) {
++#if REX_PLATFORM_PS4
++  profile::Span measured(profile::kPacket);
++#endif
+   auto ret = avcodec_send_packet(av_context, av_packet);
+   if (ret < 0) {
+     char errbuf[AV_ERROR_MAX_STRING_SIZE];
+@@ -1006,6 +1023,9 @@
+ 
+ void XmaContext::ConvertFrame(const uint8_t** samples, bool is_two_channel,
+                               uint8_t* output_buffer) {
++#if REX_PLATFORM_PS4
++  profile::Span measured(profile::kConvert);
++#endif
+   // Loop through every sample, convert and drop it into the output array.
+   // If more than one channel, we need to interleave the samples from each
+   // channel next to each other. Always saturate because FFmpeg output is
+--- a/src/audio/xma_decoder.cpp
++++ b/src/audio/xma_decoder.cpp
+@@ -1,3 +1,6 @@
++#if REX_PLATFORM_PS4
++#include <rex/audio/ps4_audio_profile.h>
++#endif
+ /**
+  ******************************************************************************
+  * Xenia : Xbox 360 Emulator Research Project                                 *
+@@ -159,6 +162,12 @@
+ #endif
+ 
+ void XmaDecoder::WorkerThreadMain() {
++#if REX_PLATFORM_PS4
++  if (profile::Enabled()) {
++    profile::is_xma_worker=true;
++    profile::xma_tid.store(rex::thread::current_thread_system_id(),std::memory_order_relaxed);
++  }
++#endif
+ #if defined(__ANDROID__)
+   // Same reason as the macOS QoS above: render threads saturate the big
+   // cores, and an equal-priority audio producer underruns (crackling).
+@@ -213,7 +222,12 @@
+     }
+ 
+     // Block until another context kick, pause, or shutdown signal.
+-    rex::thread::Wait(work_event_.get(), false);
++    {
++#if REX_PLATFORM_PS4
++      profile::Span measured(profile::kWorkerWait);
++#endif
++      rex::thread::Wait(work_event_.get(), false);
++    }
+   }
+ }
+ 
+@@ -342,6 +356,9 @@
+ 
+   if (r >= XmaRegister::Context0Kick && r <= XmaRegister::Context9Kick) {
+     handoff::Span handoff_kick("xma-kick", r, value);
++#if REX_PLATFORM_PS4
++    profile::Span measured(profile::kKick);
++#endif
+     // Context kick command.
+     // This will kick off the given hardware contexts.
+     // Basically, this kicks the SPU and says "hey, decode that audio!"
+--- a/src/system/xobject.cpp
++++ b/src/system/xobject.cpp
+@@ -27,6 +27,7 @@
+ #include <mutex>
+ REXCVAR_DECLARE(bool, ps4_semaphore_history);
+ #include <rex/audio/ps4_cpu_window.h>
++#include <rex/audio/ps4_audio_profile.h>
+ #endif
+ 
+ #include <rex/chrono/clock.h>
+@@ -115,6 +116,9 @@
+ };
+ #elif REX_PLATFORM_PS4
+ }  // namespace
++REXCVAR_DEFINE_BOOL(ps4_audio_profile, false, "Audio",
++                    "Diagnostic only: sampled audio stage CPU/wall, guest waits and gap context")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ REXCVAR_DEFINE_BOOL(ps4_wait_trace, false, "PS4",
+                     "Every 10 s: what the game's render and main threads waited on, and which "
+                     "thread (profiler tid) and game code signalled it");
+@@ -271,6 +275,8 @@
+   bool track_chain = false;
+   uint32_t guest_thread = 0, guest_lr = 0;
+   int chain_slot = -1;
++  rex::audio::profile::Mark audio_wait_mark{};
++  bool mix_idle = false;
+   void TrackObjects(rex::system::XObject* const* objects, uint32_t count) {
+     if (track_chain && chain_slot < 0 && count)
+       chain_slot = TrackChainWait(objects, count, begin_ns, guest_thread, guest_lr);
+@@ -298,8 +304,15 @@
+       rex::ps5diag::MarkAudioThread();
+       role = 3;
+     }
+-    if (role == 3 && lr == kAudioMixIdleWaitLr)
++    if (role == 3 && lr == kAudioMixIdleWaitLr) {
+       rex::audio::ps4::SampleCpu(rex::audio::ps4::mix_cpu_us);
++      if (rex::audio::profile::Enabled()) {
++        mix_idle = true;
++        if (!rex::audio::profile::mix_tid.load(std::memory_order_relaxed))
++          rex::audio::profile::mix_tid.store(rex::thread::current_thread_system_id(),std::memory_order_relaxed);
++        rex::audio::profile::EnterMixIdle(rex::frame_stats::NowNs());
++      }
++    }
+     if (rex::system::ps4_diag::producer_wait.armed) {
+       first_handle = first && !first->handles().empty() ? first->handle() : 0;
+       object_count = count;
+@@ -308,6 +321,8 @@
+     }
+     key = (uint64_t(lr) << 8) | (first ? uint32_t(first->type()) & 0xFF : 0) | (uint64_t(1) << 63);
+     begin_ns = rex::frame_stats::NowNs();
++    if (role >= 0) audio_wait_mark = rex::audio::profile::Begin(
++        mix_idle ? rex::audio::profile::kMixIdle : rex::audio::profile::kGuestWait);
+     track_chain = REXCVAR_GET(ps4_semaphore_history) &&
+                   (role == 0 || role == 1 || rex::system::ps4_diag::producer_wait.armed);
+     if (track_chain) {
+@@ -325,6 +340,7 @@
+     if (render_semaphore) render_semaphore->SetRenderWaitStart(0);
+     const int64_t end_ns = rex::frame_stats::NowNs();
+     const uint64_t us = uint64_t(end_ns - begin_ns) / 1000;
++    rex::audio::profile::End(audio_wait_mark);
+     auto& history = rex::system::ps4_diag::producer_wait;
+     if (history.armed && us >= 1000) {
+       history = {true, end_ns, us, uint32_t(key >> 8), first_handle, object_count, uint32_t(key & 0xFF),
+@@ -339,6 +355,7 @@
+     if (role <= 1 && object && REXCVAR_GET(ps4_wait_trace)) {
+       NotePs4Trace(uint32_t(role), lr, object, begin_ns, end_ns);
+     }
++    if (mix_idle) rex::audio::profile::LeaveMixIdle();
+   }
+ };
+ #else
+@@ -423,6 +440,24 @@
+ void Ps4ReportGuestWaits(double seconds) {
+   ps4_diag::FlushSlowSignals();
+   ps4_diag::FlushObjectSignals();
++  if (rex::audio::profile::Enabled()) {
++    namespace ap = rex::audio::profile;
++    unsigned skipped = 0;
++    const auto stamp = rex::frame_stats::NowNs();
++    const auto present = rex::frame_stats::g_presents.load(std::memory_order_relaxed);
++    for (unsigned stage=0; stage<ap::kStageCount; ++stage) {
++      for (unsigned role=0; role<ap::kRoleCount; ++role) {
++        ap::Totals t;
++        if (!ap::cells[stage][role].Drain(t)) { ++skipped; continue; }
++        if (!t.samples && !t.dropped) continue;
++        REXLOG_WARN("ps4 audio-stage: stamp-ns={} present={} stage={} role={} divisor={} samples={} valid-cpu={} wall-us={} valid-wall-us={} cpu-us={} max-wall-us={} max-cpu-us={} dropped={}",
++                    stamp,present,ap::stage_names[stage],ap::role_names[role],ap::divisors[stage],
++                    t.samples,t.valid_cpu,t.wall_us,t.valid_wall_us,t.cpu_us,t.max_wall_us,t.max_cpu_us,t.dropped);
++      }
++    }
++    REXLOG_WARN("ps4 audio-profile-window: stamp-ns={} present={} nominal-seconds={:.3f} skipped-cells={} mix-tid={} callback-tid={} xma-tid={}",
++                stamp,present,seconds,skipped,ap::mix_tid.load(),ap::callback_tid.load(),ap::xma_tid.load());
++  }
+   static const char* const kRoles[kPs4WaitRoles] = {"render", "main", "audio", "audio-mix"};
+   for (uint32_t role = 0; role < kPs4WaitRoles; ++role) {
+     struct Entry {
+--- a/src/ui/rex_app.cpp
++++ b/src/ui/rex_app.cpp
+@@ -176,7 +176,7 @@
+ bool ReXApp::OnInitialize() {
+ #if REX_PLATFORM_PS4
+   mkdir("/data/LibertyRecomp/logs", 0777);
+-  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.23-audio");
++  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.24-audio-diag");
+ #endif
+   if (!SetupEnvironment()) {
+ #if REX_PLATFORM_PS4
+@@ -194,7 +194,7 @@
+     const auto path = fmt::format("/data/LibertyRecomp/logs/gta4-gpu-flight-{}.jsonl", stamp);
+     setenv("REX_GPU_FLIGHT_TRACE_PATH", path.c_str(), 0);
+   }
+-  REXLOG_WARN("ps4 build: slim-v3.23-audio config={} present={} tutorial-backdrop={} "
++  REXLOG_WARN("ps4 build: slim-v3.24-audio-diag config={} present={} tutorial-backdrop={} "
+               "timed-multiwait={} legacy-draw-diag={} draw-distance={} dynamic-lod={} min-factor={} shadow-min-indices={} gpu-capture-frame={} flight={} "
+               "pacing={} capture-split={} cpu-sampler={} texture-stall={} semaphore-history={} shadow-interval={}",
+               config_path_.string(), std::filesystem::exists(config_path_),
+--- a/thirdparty/FFmpeg/libavcodec/wmaprodec.c
++++ b/thirdparty/FFmpeg/libavcodec/wmaprodec.c
+@@ -549,16 +549,8 @@
+     if (!s->fdsp)
+         return AVERROR(ENOMEM);
+ 
+-    /** Raw XMA frames have exactly 512 samples; decode_subframe_length()
+-     * rejects blocks larger than that. Do not build unreachable MDCTs for
+-     * 1024..8192-sample blocks on PS4. Leave other codecs unchanged.
+-     * The unused contexts are zero-initialized and decode_end is null-safe. */
+-    int mdct_count = WMAPRO_BLOCK_SIZES;
+-#if defined(__ORBIS__) && !defined(REX_PS4_XMA_FULL_MDCT)
+-    if (avctx->codec_id == AV_CODEC_ID_XMAFRAMES && s->samples_per_frame == 512)
+-        mdct_count = av_log2(s->samples_per_frame) - WMAPRO_BLOCK_MIN_BITS + 1;
+-#endif
+-    for (i = 0; i < mdct_count; i++)
++    /** init MDCT, FIXME: only init needed sizes */
++    for (i = 0; i < WMAPRO_BLOCK_SIZES; i++)
+         ff_mdct_init(&s->mdct_ctx[i], WMAPRO_BLOCK_MIN_BITS+1+i, 1,
+                      1.0 / (1 << (WMAPRO_BLOCK_MIN_BITS + i - 1))
+                      / (1ll << (s->bits_per_sample - 1)));
+--- /dev/null
++++ b/include/rex/audio/ps4_audio_profile_core.h
+@@ -0,0 +1,46 @@
++#pragma once
++// Bounded diagnostic aggregation: no wait, heap, or I/O on producers.
++#include <atomic>
++#include <cstdint>
++#include <algorithm>
++namespace rex::audio::profile {
++struct Totals {
++  uint64_t samples=0, valid_cpu=0, wall_us=0, valid_wall_us=0, cpu_us=0;
++  uint64_t max_wall_us=0, max_cpu_us=0, dropped=0;
++};
++class Cell {
++ public:
++  void Record(uint64_t wall, int64_t cpu) {
++    if (busy_.test_and_set(std::memory_order_acquire)) {
++      dropped_.fetch_add(1,std::memory_order_relaxed); return;
++    }
++    ++value_.samples;
++    value_.wall_us += wall;
++    value_.max_wall_us = std::max(value_.max_wall_us,wall);
++    // CPU sampled inside the wall interval; allow one microsecond of rounding.
++    if (cpu >= 0 && uint64_t(cpu) <= wall+1) {
++      ++value_.valid_cpu;
++      value_.valid_wall_us += wall;
++      value_.cpu_us += uint64_t(cpu);
++      value_.max_cpu_us = std::max(value_.max_cpu_us,uint64_t(cpu));
++    }
++    busy_.clear(std::memory_order_release);
++  }
++  bool Drain(Totals& out) {
++    if (busy_.test_and_set(std::memory_order_acquire)) return false;
++    out=value_; value_={};
++    out.dropped=dropped_.exchange(0,std::memory_order_relaxed);
++    busy_.clear(std::memory_order_release); return true;
++  }
++ private:
++  std::atomic_flag busy_{};
++  std::atomic<uint64_t> dropped_{0};
++  Totals value_{};
++};
++// Independent per-thread/per-stage state; avoids systematic every-N aliasing.
++inline bool Select(uint32_t& state, uint32_t divisor) {
++  if (!state) state=0xA341316Cu;
++  state ^= state<<13; state ^= state>>17; state ^= state<<5;
++  return (state & (divisor-1)) == 0;
++}
++} // namespace rex::audio::profile
+--- /dev/null
++++ b/include/rex/audio/ps4_audio_profile.h
+@@ -0,0 +1,71 @@
++#pragma once
++#include <rex/audio/ps4_audio_profile_core.h>
++#include <rex/cvar.h>
++#include <rex/frame_stats.h>
++#include <rex/ps4_thread_cpu.h>
++#include <pthread.h>
++REXCVAR_DECLARE(bool, ps4_audio_profile);
++namespace rex::audio::profile {
++enum Stage : unsigned {
++  kMixCycle, kMixIdle, kCallback, kGuestWait, kBarrier, kKick, kWork,
++  kPrepare, kPacket, kConvert, kReset, kPoolOpen, kPoolFree, kWorkerWait,
++  kSubmit, kOutput, kStageCount
++};
++enum Role : unsigned { kMix, kCallbackThread, kMain, kRender, kXmaWorker, kPool, kSink, kOther, kRoleCount };
++inline constexpr const char* stage_names[] = {
++  "mix-cycle","mix-idle","callback","guest-wait","barrier-82191360","xma-kick",
++  "xma-work","xma-prepare","xma-codec","xma-convert","xma-reset",
++  "pool-open","pool-free","xma-worker-wait","submit","output-call"
++};
++inline constexpr const char* role_names[] = {"mix","callback","main","render","xma-worker","pool","sink","other"};
++inline constexpr unsigned divisors[] = {4,4,4,8,8,16,16,16,16,16,16,8,8,8,8,8};
++static_assert(sizeof(divisors)/sizeof(*divisors)==kStageCount);
++inline Cell cells[kStageCount][kRoleCount];
++inline thread_local bool is_xma_worker=false;
++inline std::atomic<uint32_t> mix_tid{0}, callback_tid{0}, xma_tid{0};
++inline std::atomic<int64_t> last_mix_ns{0}, last_callback_ns{0}, last_submit_ns{0};
++inline bool Enabled() { return REXCVAR_GET(ps4_audio_profile); }
++inline Role CurrentRole(Stage stage) {
++  if (stage==kPoolOpen || stage==kPoolFree) return kPool;
++  if (stage==kOutput) return kSink;
++  if (is_xma_worker) return kXmaWorker;
++  const auto self=reinterpret_cast<uintptr_t>(pthread_self());
++  if (self==frame_stats::g_audio_mix_thread.load(std::memory_order_relaxed)) return kMix;
++  if (self==frame_stats::g_audio_worker_thread.load(std::memory_order_relaxed)) return kCallbackThread;
++  if (self==frame_stats::g_game_main_thread.load(std::memory_order_relaxed)) return kMain;
++  if (self==frame_stats::g_title_thread.load(std::memory_order_relaxed)) return kRender;
++  return kOther;
++}
++struct Mark { int64_t wall_ns=0, cpu_us=-1; Stage stage=kMixCycle; Role role=kOther; };
++inline Mark Begin(Stage stage) {
++  if (!Enabled()) return {};
++  static thread_local uint32_t states[kStageCount]{};
++  if (!Select(states[stage],divisors[stage])) return {};
++  const auto role=CurrentRole(stage);
++  const auto wall=frame_stats::NowNs();
++  return {wall,rex::ps4_diag::ThreadCpuMicros(),stage,role};
++}
++inline void End(Mark mark) {
++  if (!mark.wall_ns) return;
++  const auto cpu=rex::ps4_diag::ThreadCpuMicros();
++  const auto wall=frame_stats::NowNs();
++  if (wall<mark.wall_ns) return;
++  cells[mark.stage][mark.role].Record(uint64_t(wall-mark.wall_ns)/1000,
++      mark.cpu_us>=0 && cpu>=mark.cpu_us ? cpu-mark.cpu_us : -1);
++}
++class Span {
++ public:
++  explicit Span(Stage stage): mark_(Begin(stage)) {}
++  ~Span(){ End(mark_); }
++  Span(const Span&)=delete;
++  Span& operator=(const Span&)=delete;
++ private: Mark mark_;
++};
++inline thread_local Mark mix_cycle{};
++inline void EnterMixIdle(int64_t now) {
++  if (!Enabled()) return;
++  End(mix_cycle); mix_cycle={};
++  last_mix_ns.store(now,std::memory_order_relaxed);
++}
++inline void LeaveMixIdle() { if (Enabled()) mix_cycle=Begin(kMixCycle); }
++} // namespace rex::audio::profile

@@ -1,0 +1,53 @@
+--- /workspaces/ps4-work/slim-deuses/before/renderer/graphics_system-after-F02.cpp	2026-12-08 02:17:10.696595458 +0000
++++ glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.cpp	2026-12-08 02:17:10.726595460 +0000
+@@ -22770,7 +22770,7 @@
+   uint32_t draw_count = 0;
+   uint32_t resolve_count = 0;
+   uint32_t depth_handoff_count = 0;
+-  std::unordered_set<uint64_t> packed_alias_generations;
++  size_t packed_alias_count = 0;
+   auto& texture_commands = prepare_texture_commands_;
+   texture_commands.clear();
+   texture_commands.reserve(current_frame_.size());
+@@ -22784,9 +22784,11 @@
+     draw_count = frame_constant_bound_.all_draws;
+     resolve_count = frame_constant_bound_.resolves;
+     depth_handoff_count = frame_constant_bound_.depth_handoffs;
+-    packed_alias_generations.insert(frame_constant_bound_.packed_alias_generations.begin(),
+-                                    frame_constant_bound_.packed_alias_generations.end());
++    // The assembler stores distinct generations (checked at insertion).
++    // Only their count is needed here; do not rebuild a node-based set.
++    packed_alias_count = frame_constant_bound_.packed_alias_generations.size();
+   } else {
++    std::unordered_set<uint64_t> packed_alias_generations;
+     for (auto& command : current_frame_) {
+       texture_commands.push_back(&command);
+       if (command.temporal_prefilter) texture_commands.push_back(command.temporal_prefilter.get());
+@@ -22808,6 +22810,7 @@
+         ++depth_handoff_count;
+       }
+     }
++    packed_alias_count = packed_alias_generations.size();
+   }
+   uint32_t combined_descriptor_count = resolve_count + depth_handoff_count;
+   uint32_t combined_set_count = resolve_count + depth_handoff_count;
+@@ -22830,7 +22833,7 @@
+   }
+   // Every shared fullscreen layout now allocates two combined descriptors.
+   // Reserve an initialization plus each possible resolve refresh per alias.
+-  const uint64_t alias_sets = uint64_t(packed_alias_generations.size()) *
++  const uint64_t alias_sets = uint64_t(packed_alias_count) *
+                               (uint64_t(resolve_count) + 1u);
+   const uint64_t descriptor_budget = uint64_t(combined_descriptor_count) * 2u + alias_sets * 2u;
+   const uint64_t set_budget = uint64_t(combined_set_count) + alias_sets;
+@@ -22871,7 +22874,9 @@
+   constexpr bool reuse_cached_draws = false;
+ #endif
+   if (native_descriptor_backend_ == NativeDescriptorBackend::kIndexed) {
+-    indexed_draw_commands.reserve(draw_count);
++    // Paged indexed draws publish directly through AssignIndexedWorkingSet.
++    // The pointer vector is used only by the non-paged backend.
++    if (!native_descriptor_paging_) indexed_draw_commands.reserve(draw_count);
+   } else {
+     cached_draws.reserve(reuse_cached_draws ? std::min<uint32_t>(draw_count, 512) : draw_count);
+     if (reuse_cached_draws) cached_draw_reuses.reserve(draw_count);

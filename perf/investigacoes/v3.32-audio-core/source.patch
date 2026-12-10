@@ -1,0 +1,135 @@
+--- a/src/audio/ps5/ps5_audio_driver.cpp
++++ b/src/audio/ps5/ps5_audio_driver.cpp
+@@ -6,6 +6,8 @@
+ #if REX_PLATFORM_PS4
+ #include <rex/audio/ps4_cpu_window.h>
+ #include <rex/audio/ps4_audio_profile.h>
++#include <rex/ps5_diag.h>
++REXCVAR_DECLARE(bool, ps4_audio_reserve_mix_core);
+ #include <array>
+ #include <limits>
+ #endif
+@@ -140,6 +142,10 @@
+ // game frame when there is one (then the game may submit another: release
+ // the semaphore), else silence.
+ void Ps5AudioDriver::OutputThread() {
++#if REX_PLATFORM_PS4
++  const bool registered = REXCVAR_GET(ps4_audio_reserve_mix_core);
++  if (registered) rex::ps5diag::RegisterThread("audio-out");
++#endif
+   alignas(16) int16_t pcm[kChannelSamples * 2];
+   // Gaps: the game's sound not there in time (silence played instead), while
+   // it isn't paused. Logged every 10 s there were any (a shorter queue,
+@@ -308,6 +314,9 @@
+       sceAudioOutOutput(port_, pcm);
+     }
+   }
++#if REX_PLATFORM_PS4
++  if (registered) rex::ps5diag::UnregisterThread();
++#endif
+ }
+ 
+ void Ps5AudioDriver::Shutdown() {
+--- a/src/audio/xma_context.cpp
++++ b/src/audio/xma_context.cpp
+@@ -51,6 +51,8 @@
+ 
+ #if REX_PLATFORM_PS4
+ #include <rex/audio/ps4_audio_profile.h>
++#include <rex/ps5_diag.h>
++REXCVAR_DECLARE(bool, ps4_audio_reserve_mix_core);
+ namespace rex::system {
+ void Ps4NoteAudioWait(uint32_t lr, uint32_t kind, uint64_t us);  // (xobject.cpp; audio threads only)
+ bool Ps4IsAudioThread();
+@@ -157,6 +159,9 @@
+     return nullptr;
+   }
+   void Run() {
++    // Raw std::thread is not registered by rex::thread. Let the existing
++    // layout monitor exclude this worker from the reserved mixer CPU.
++    if (REXCVAR_GET(ps4_audio_reserve_mix_core)) rex::ps5diag::RegisterThread("xma-pool");
+     const bool recycle_batch = REXCVAR_GET(ps4_xma_recycle_retire_batch);
+     std::vector<AVCodecContext*> scratch;
+     std::unique_lock<std::mutex> lock(mutex_);
+--- a/src/core/ps5_diag.cpp
++++ b/src/core/ps5_diag.cpp
+@@ -1,5 +1,8 @@
+ // [ps5 port] see rex/ps5_diag.h
+ #include <rex/ps5_diag.h>
++#if REX_PLATFORM_PS4
++#include <rex/audio/ps4_audio_core_policy.h>
++#endif
+ 
+ #include <algorithm>
+ #include <chrono>
+@@ -621,6 +624,9 @@
+ REXCVAR_DEFINE_BOOL(ps4_renderer_one_module, false, "PS4",
+                     "Slim test 18: with ps4_renderer_cores at 0, the render chain (game render "
+                     "thread, worker, recorder) runs on cores 0-3, one module sharing one L2");
++REXCVAR_DEFINE_BOOL(ps4_audio_reserve_mix_core, false, "PS4",
++                    "Keep the native output, XMA pool and callback off the selected game mixer CPU")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ REXCVAR_DEFINE_INT32(ps4_audio_worker_cores, 0, "PS4",
+                      "CPU mask for the audio worker (runs the game's sound callback and feeds the "
+                      "output) apart from the game's mixing thread (0: both on the audio core). "
+@@ -653,7 +659,11 @@
+   const uint64_t worker_mask = audio_mask |
+       (process_mask & uint64_t(REXCVAR_GET(ps4_audio_worker_extra_cores)));
+   const uint64_t separate_worker_mask = process_mask & uint64_t(REXCVAR_GET(ps4_audio_worker_cores));
+-  const uint64_t callback_mask = separate_worker_mask ? separate_worker_mask : worker_mask;
++  const uint64_t configured_callback_mask = separate_worker_mask ? separate_worker_mask : worker_mask;
++  const bool reserve_mix = REXCVAR_GET(ps4_audio_reserve_mix_core);
++  const uint64_t callback_mask = reserve_mix
++      ? rex::audio::CallbackOutsideMixer(process_mask,audio_mask,configured_callback_mask)
++      : configured_callback_mask;
+   const uintptr_t audio_worker = rex::frame_stats::g_audio_worker_thread.load(std::memory_order_relaxed);
+   uint64_t other_mask = process_mask & ~audio_mask;
+   if (!other_mask || !(process_mask & audio_mask)) return;
+@@ -708,6 +718,12 @@
+     }
+     e.last_affinity_error = 0;
+     e.applied_mask = want;
++    if (reserve_mix && (audio || !std::strcmp(e.what,"xma-pool") || !std::strcmp(e.what,"audio-out"))) {
++      uint64_t actual=0;
++      const int read_rc=ps4_pthread_getaffinity(e.pthread,&actual);
++      PS5DIAG_LOG("PS4 audio isolation: role={} tid={} mix={} callback={} requested={:#x} actual={:#x} read-result={:#x}",
++                 e.what,e.tid,audio && id!=audio_worker,audio && id==audio_worker,want,actual,uint32_t(read_rc));
++    }
+     if (audio) ++moved_audio;
+     else if (renderer) ++moved_renderer;
+     else ++moved_other;
+--- a/src/ui/rex_app.cpp
++++ b/src/ui/rex_app.cpp
+@@ -176,7 +176,7 @@
+ bool ReXApp::OnInitialize() {
+ #if REX_PLATFORM_PS4
+   mkdir("/data/LibertyRecomp/logs", 0777);
+-  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.31-pacing");
++  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.32-audio-core");
+ #endif
+   if (!SetupEnvironment()) {
+ #if REX_PLATFORM_PS4
+@@ -194,7 +194,7 @@
+     const auto path = fmt::format("/data/LibertyRecomp/logs/gta4-gpu-flight-{}.jsonl", stamp);
+     setenv("REX_GPU_FLIGHT_TRACE_PATH", path.c_str(), 0);
+   }
+-  REXLOG_WARN("ps4 build: slim-v3.31-pacing config={} present={} tutorial-backdrop={} "
++  REXLOG_WARN("ps4 build: slim-v3.32-audio-core config={} present={} tutorial-backdrop={} "
+               "timed-multiwait={} legacy-draw-diag={} draw-distance={} dynamic-lod={} min-factor={} shadow-min-indices={} gpu-capture-frame={} flight={} "
+               "pacing={} capture-split={} cpu-sampler={} texture-stall={} semaphore-history={} shadow-interval={}",
+               config_path_.string(), std::filesystem::exists(config_path_),
+--- /dev/null
++++ b/include/rex/audio/ps4_audio_core_policy.h
+@@ -0,0 +1,12 @@
++#pragma once
++#include <cstdint>
++namespace rex::audio {
++ // Only select allowed CPUs. Never leave a callback with an empty mask.
++ // The caller has checked that a reserved mixer CPU and another CPU exist.
++ constexpr uint64_t CallbackOutsideMixer(uint64_t process_mask, uint64_t mixer_mask,
++                                        uint64_t configured_callback_mask) noexcept {
++   const auto allowed=process_mask & ~mixer_mask;
++   const auto preferred=allowed & configured_callback_mask;
++   return preferred ? preferred : allowed ? allowed : process_mask & configured_callback_mask;
++ }
++}

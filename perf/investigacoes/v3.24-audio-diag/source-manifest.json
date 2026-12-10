@@ -1,0 +1,52 @@
+[
+  {
+    "file": "gta4-recomp/src/gta4_native_hooks.cpp",
+    "before": "d6a4191d02624a332d26e6c1a8004f966f287ce1897aacd17bbaa8f35c21c3d1",
+    "after": "e3312409bce9a54ce275b528e7e15209c92ef2ba75c4caca1b2b039403d31009"
+  },
+  {
+    "file": "src/audio/audio_system.cpp",
+    "before": "fe897af0588c162728f3887be42f319b4d26530dadfa94acbae556da69d62910",
+    "after": "5efe622c9c0359d7aba78993f932dd17e3c22fa4f639fffa8c22abb1d485d46b"
+  },
+  {
+    "file": "src/audio/ps5/ps5_audio_driver.cpp",
+    "before": "d10290e348c3bd4963c964cbd0abbdc8dc8fb6dfa3c1503f1e7620f292529899",
+    "after": "3659b10a1d6d979f2b3dde531df34f4298fb7a4a49471ac9e51f847809d5abfe"
+  },
+  {
+    "file": "src/audio/xma_context.cpp",
+    "before": "db130435528259242095ed195487097dbee38aa7536116295d406150b5c5d5db",
+    "after": "077ac2688b6fcface3e3203751b19dcc41068ed87641c208545b8ee1e25592e2"
+  },
+  {
+    "file": "src/audio/xma_decoder.cpp",
+    "before": "7312e3efd0b7eeb1d69f02314ff52fa312572ec021f753d5cac60ecac4994fb4",
+    "after": "b2d8ba8c28eeceec14fd1a8316d2a485e319af1b125feb4f6a19179b7071684a"
+  },
+  {
+    "file": "src/system/xobject.cpp",
+    "before": "5db78c36a188b80c92685951bb6d86dbc4e6568279bbe53829c39c1fa130c473",
+    "after": "f22ef35a2cbd7bb119e1e92bf96905989353a04c5adc590350169ac79da71333"
+  },
+  {
+    "file": "src/ui/rex_app.cpp",
+    "before": "03494853ce62f6ac9103c5014a029036306ea8aed2eff8c44bbd8582ba062af7",
+    "after": "4ad4374034a5767ae2761aa2ca5ffe6598b852ed0785e264debfa07cf02dd641"
+  },
+  {
+    "file": "thirdparty/FFmpeg/libavcodec/wmaprodec.c",
+    "before": "9cef614c665e6d770b12cfe02d145a057d95f9d235e984c44743417aa5055c4d",
+    "after": "0f9e7ff65ce590cce0c007d1831c9dc8b922599e8d543563fdaaa55980cb55f2"
+  },
+  {
+    "file": "include/rex/audio/ps4_audio_profile_core.h",
+    "before": null,
+    "after": "f60d09f2f906527d1206b4571b3bd7f7e74b3521ddb0abdca502fc0b03c5d1a5"
+  },
+  {
+    "file": "include/rex/audio/ps4_audio_profile.h",
+    "before": null,
+    "after": "0da4a8c8a6888b8755d528f79c28df3db716c6bd194ee6652ab28d73136f628d"
+  }
+]

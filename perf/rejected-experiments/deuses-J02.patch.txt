@@ -1,0 +1,19 @@
+--- /workspaces/ps4-work/slim-deuses/before/kernel/xboxkrnl_rtl.cpp	2026-12-08 02:02:17.335550464 +0000
++++ glue/rexglue-sdk-main/src/kernel/xboxkrnl/xboxkrnl_rtl.cpp	2026-12-08 02:03:07.857553009 +0000
+@@ -435,6 +435,16 @@
+     return;
+   }
+ 
++#if REX_PLATFORM_PS4
++  // Uncontended critical sections must not pay for the timed spin setup.
++  // Same CAS and publication as the existing spin success path. The old
++  // contended path (including waiter accounting) remains untouched.
++  if (rex::thread::atomic_cas(-1, 0, &cs->lock_count)) {
++    cs->owning_thread = cur_thread;
++    cs->recursion_count = 1;
++    return;
++  }
++#endif
+   // Spin loop
+   while (spin_count--) {
+ #if REX_PLATFORM_PS5 || REX_PLATFORM_PS4

@@ -1,0 +1,55 @@
+--- /workspaces/ps4-work/slim-deuses/before/kernel/xboxkrnl_threading.cpp	2026-12-08 02:02:05.664549877 +0000
++++ glue/rexglue-sdk-main/src/kernel/xboxkrnl/xboxkrnl_threading.cpp	2026-12-08 02:02:05.693549878 +0000
+@@ -43,6 +43,7 @@
+ #include <rex/system/user_module.h>
+ #include <rex/system/util/string_utils.h>
+ #include <rex/system/xevent.h>
++#include <rex/system/wait_object_batch.h>
+ #include <rex/system/xmutant.h>
+ #include <rex/system/xsemaphore.h>
+ #include <rex/system/xthread.h>
+@@ -975,7 +976,7 @@
+                                    mapped_u64 timeout_ptr, mapped_void wait_block_array_ptr) {
+   assert_true(wait_type <= 1);
+ 
+-  std::vector<object_ref<XObject>> objects;
++  WaitObjectBatch<XObject, object_ref<XObject>> objects(count);
+   for (uint32_t n = 0; n < count; n++) {
+     auto object_ptr = REX_KERNEL_MEMORY()->TranslateVirtual(objects_ptr[n]);
+     auto object_ref = XObject::GetNativeObject<XObject>(REX_KERNEL_STATE(), object_ptr);
+@@ -983,12 +984,12 @@
+       return X_STATUS_INVALID_PARAMETER;
+     }
+ 
+-    objects.push_back(std::move(object_ref));
++    objects.Push(std::move(object_ref));
+   }
+ 
+   uint64_t timeout = timeout_ptr ? static_cast<uint64_t>(*timeout_ptr) : 0u;
+   X_STATUS result = XObject::WaitMultiple(
+-      uint32_t(objects.size()), reinterpret_cast<XObject**>(objects.data()), wait_type, wait_reason,
++      uint32_t(objects.size()), objects.data(), wait_type, wait_reason,
+       processor_mode, alertable, timeout_ptr ? &timeout : nullptr);
+   if (alertable && result == X_STATUS_USER_APC) {
+     XThread::GetCurrentThread()->DeliverAPCs();
+@@ -1001,17 +1002,17 @@
+                                       uint64_t* timeout_ptr) {
+   assert_true(wait_type <= 1);
+ 
+-  std::vector<object_ref<XObject>> objects;
++  WaitObjectBatch<XObject, object_ref<XObject>> objects(count);
+   for (uint32_t n = 0; n < count; n++) {
+     uint32_t object_handle = handles[n];
+     auto object = REX_KERNEL_OBJECTS()->LookupObject<XObject>(object_handle);
+     if (!object) {
+       return X_STATUS_INVALID_PARAMETER;
+     }
+-    objects.push_back(std::move(object));
++    objects.Push(std::move(object));
+   }
+ 
+-  auto result = XObject::WaitMultiple(count, reinterpret_cast<XObject**>(objects.data()), wait_type,
++  auto result = XObject::WaitMultiple(count, objects.data(), wait_type,
+                                       6, wait_mode, alertable, timeout_ptr);
+   if (alertable && result == X_STATUS_USER_APC) {
+     XThread::GetCurrentThread()->DeliverAPCs();

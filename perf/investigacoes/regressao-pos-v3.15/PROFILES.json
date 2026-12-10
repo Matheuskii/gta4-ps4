@@ -1,0 +1,58 @@
+[
+  {
+    "version": "3.16-reference",
+    "path": "out/slim-v3.16-reference/testes/regressao/memory-pressure-off/native.toml",
+    "flag": "ps4_preventive_memory_pressure",
+    "old": true,
+    "new": false
+  },
+  {
+    "version": "3.16-reference",
+    "path": "out/slim-v3.16-reference/testes/regressao/ring-aware-off/native.toml",
+    "flag": "ps4_ring_aware_constants",
+    "old": true,
+    "new": false
+  },
+  {
+    "version": "3.16-reference",
+    "path": "out/slim-v3.16-reference/testes/regressao/arena-recycle-off/native.toml",
+    "flag": "ps4_constant_arena_recycle",
+    "old": true,
+    "new": false
+  },
+  {
+    "version": "3.22-cpu",
+    "path": "out/slim-v3.22-cpu/testes/regressao/memory-pressure-off/native.toml",
+    "flag": "ps4_preventive_memory_pressure",
+    "old": true,
+    "new": false
+  },
+  {
+    "version": "3.22-cpu",
+    "path": "out/slim-v3.22-cpu/testes/regressao/recipe-scan16/native.toml",
+    "flag": "ps4_pipeline_recipe_scan",
+    "old": 48,
+    "new": 16
+  },
+  {
+    "version": "3.22-cpu",
+    "path": "out/slim-v3.22-cpu/testes/regressao/va-preventive-off/native.toml",
+    "flag": "ps4_va_preventive",
+    "old": true,
+    "new": false
+  },
+  {
+    "version": "3.22-cpu",
+    "path": "out/slim-v3.22-cpu/testes/regressao/worker-stream-off/native.toml",
+    "flag": "ps4_worker_stream_memo",
+    "old": true,
+    "new": false
+  },
+  {
+    "version": "3.22-cpu",
+    "path": "out/slim-v3.22-cpu/testes/regressao/worker-identity-off/native.toml",
+    "flag": "ps4_worker_identity_first",
+    "old": true,
+    "new": false
+  }
+]

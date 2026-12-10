@@ -1,0 +1,37 @@
+{
+  "runs": {
+    "base": [
+      180178,
+      189835,
+      199382,
+      193256,
+      180029,
+      181615,
+      182943,
+      183839,
+      183526,
+      188645,
+      242097,
+      189940
+    ],
+    "final": [
+      45736,
+      45517,
+      54340,
+      45873,
+      44648,
+      44255,
+      46265,
+      46144,
+      46041,
+      54912,
+      54576,
+      49970
+    ]
+  },
+  "operations_per_run": 800,
+  "base_median_us": 186242.0,
+  "candidate_median_us": 46092.5,
+  "relative_reduction_pct": 75.2512859612762,
+  "scope": "Linux host, actual Orbis codec objects, host libc; not PS4 timing"
+}

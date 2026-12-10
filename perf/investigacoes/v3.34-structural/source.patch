@@ -1,0 +1,93 @@
+--- a/glue/rexglue-sdk-main/src/core/memory_ps4.cpp
++++ b/glue/rexglue-sdk-main/src/core/memory_ps4.cpp
+@@ -1304,7 +1304,9 @@
+ 
+ namespace rex {
+ void Ps4SetLargeCachePressure(bool pressure) {
+-  const size_t target = pressure ? 32ull * 1024 * 1024 : kLargeCacheLimit;
++  // Keep a larger bounded idle cache to avoid repeated kernel allocations
++  // under sustained pressure; emergency allocation recovery is unchanged.
++  const size_t target = pressure ? 64ull * 1024 * 1024 : kLargeCacheLimit;
+   g_large_cache_target.store(target, std::memory_order_relaxed);
+   if (!pressure || t_in_large_alloc || g_large_cache_bytes.load(std::memory_order_relaxed) <= target)
+     return;
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.cpp
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_native/graphics_system.cpp
+@@ -22966,14 +22966,21 @@
+     }
+     const bool eligible_reuse = reuse_prepared_bindings && !command.temporal_scene_binding &&
+                                 !TvCommandRole(command);
++    const bool indexed_reuse = eligible_reuse &&
++        native_descriptor_backend_ == NativeDescriptorBackend::kIndexed && native_descriptor_paging_;
++    // Adjacent exact hits already have all bindings. Do not compute a cache
++    // slot (which can hash active texture pointers) until the hit fails.
++    if (indexed_reuse && previous_prepared_draw &&
++        !previous_prepared_draw->temporal_scene_binding && !TvCommandRole(*previous_prepared_draw) &&
++        prepared_inputs_equal(*previous_prepared_draw, command)) {
++      CopyNativePreparedTextureBindings(*previous_prepared_draw, command, room_light_bindings_issued_);
++      AddNativeGpuProfileCounter(performance::Counter::kTextureBindingReuses);
++      continue;
++    }
+     const size_t prepared_slot = use_prepared_draw_cache && eligible_reuse ? prepared_draw_slot(command) : 0;
+-    if (eligible_reuse &&
+-        native_descriptor_backend_ == NativeDescriptorBackend::kIndexed && native_descriptor_paging_) {
++    if (indexed_reuse) {
+       const NativeCommand* source = nullptr;
+-      if (previous_prepared_draw && !previous_prepared_draw->temporal_scene_binding && !TvCommandRole(*previous_prepared_draw) &&
+-          prepared_inputs_equal(*previous_prepared_draw, command)) {
+-        source = previous_prepared_draw;
+-      } else if (const NativeCommand* cached = use_prepared_draw_cache
++      if (const NativeCommand* cached = use_prepared_draw_cache
+                                                    ? prepared_draw_cache[prepared_slot] : nullptr;
+                  cached && cached != previous_prepared_draw && !cached->temporal_scene_binding && !TvCommandRole(*cached) &&
+                  prepared_inputs_equal(*cached, command)) {
+--- a/glue/rexglue-sdk-main/src/kernel/xboxkrnl/xboxkrnl_audio_xma.cpp
++++ b/glue/rexglue-sdk-main/src/kernel/xboxkrnl/xboxkrnl_audio_xma.cpp
+@@ -191,7 +191,7 @@
+   return 0;
+ }
+ 
+-u32 XMASetLoopData_entry(mapped_void context_ptr, ppc_ptr_t<XMA_CONTEXT_DATA> loop_data) {
++u32 XMASetLoopData_entry(mapped_void context_ptr, ppc_ptr_t<XMA_LOOP_DATA> loop_data) {
+   XMA_CONTEXT_DATA context(context_ptr);
+ 
+   context.loop_start = loop_data->loop_start;
+--- a/glue/rexglue-sdk-main/src/ui/rex_app.cpp
++++ b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
+@@ -176,7 +176,7 @@
+ bool ReXApp::OnInitialize() {
+ #if REX_PLATFORM_PS4
+   mkdir("/data/LibertyRecomp/logs", 0777);
+-  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.33-ring-prefix");
++  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.34-structural");
+ #endif
+   if (!SetupEnvironment()) {
+ #if REX_PLATFORM_PS4
+@@ -194,7 +194,7 @@
+     const auto path = fmt::format("/data/LibertyRecomp/logs/gta4-gpu-flight-{}.jsonl", stamp);
+     setenv("REX_GPU_FLIGHT_TRACE_PATH", path.c_str(), 0);
+   }
+-  REXLOG_WARN("ps4 build: slim-v3.33-ring-prefix config={} present={} tutorial-backdrop={} "
++  REXLOG_WARN("ps4 build: slim-v3.34-structural config={} present={} tutorial-backdrop={} "
+               "timed-multiwait={} legacy-draw-diag={} draw-distance={} dynamic-lod={} min-factor={} shadow-min-indices={} gpu-capture-frame={} flight={} "
+               "pacing={} capture-split={} cpu-sampler={} texture-stall={} semaphore-history={} shadow-interval={}",
+               config_path_.string(), std::filesystem::exists(config_path_),
+--- a/glue/rexglue-sdk-main/thirdparty/FFmpeg/libavcodec/wmaprodec.c
++++ b/glue/rexglue-sdk-main/thirdparty/FFmpeg/libavcodec/wmaprodec.c
+@@ -549,8 +549,14 @@
+     if (!s->fdsp)
+         return AVERROR(ENOMEM);
+ 
+-    /** init MDCT, FIXME: only init needed sizes */
+-    for (i = 0; i < WMAPRO_BLOCK_SIZES; i++)
++    /** Raw XMA has 512 samples per frame; larger MDCTs cannot be used.
++     * Keep all reachable sizes and the original cleanup path. */
++    int mdct_count = WMAPRO_BLOCK_SIZES;
++#if defined(__ORBIS__) && !defined(REX_PS4_XMA_FULL_MDCT)
++    if (avctx->codec_id == AV_CODEC_ID_XMAFRAMES && s->samples_per_frame == 512)
++        mdct_count = av_log2(s->samples_per_frame) - WMAPRO_BLOCK_MIN_BITS + 1;
++#endif
++    for (i = 0; i < mdct_count; i++)
+         ff_mdct_init(&s->mdct_ctx[i], WMAPRO_BLOCK_MIN_BITS+1+i, 1,
+                      1.0 / (1 << (WMAPRO_BLOCK_MIN_BITS + i - 1))
+                      / (1ll << (s->bits_per_sample - 1)));

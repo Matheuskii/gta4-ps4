@@ -1,0 +1,109 @@
+--- a/src/ui/vulkan/vulkan_presenter.cpp
++++ b/src/ui/vulkan/vulkan_presenter.cpp
+@@ -31,6 +31,12 @@
+ #include <rex/assert.h>
+ #include <rex/chrono/clock.h>
+ #include <rex/cvar.h>
++#if REX_PLATFORM_PS4
++#include <rex/ui/ps4_present_cadence.h>
++REXCVAR_DEFINE_BOOL(ps4_present_cadence_stats, false, "PS4", "Report real guest publication cadence at successful Vulkan queue-present; not physical scanout")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++#endif
++
+ #include <rex/diagnostics/policy.h>
+ #include <rex/diagnostics/gpu_flight_recorder.h>
+ #include <rex/logging.h>
+@@ -3208,6 +3214,32 @@
+   }
+   if (present_result == VK_SUCCESS || present_result == VK_SUBOPTIMAL_KHR) {
+     const uint64_t publication = guest_output_properties.provenance.publication_serial;
++#if REX_PLATFORM_PS4
++    if (REXCVAR_GET(ps4_present_cadence_stats)) {
++      // The existing paint owner serializes the present call. TLS avoids
++      // sharing diagnostic state across paint owners or presenter instances.
++      static thread_local const VulkanPresenter* owner = nullptr;
++      static thread_local uint64_t epoch = 0;
++      static thread_local Ps4Cadence cadence;
++      if (owner != this || epoch != diagnostic_swapchain_epoch_) {
++        cadence = {};
++        owner = this;
++        epoch = diagnostic_swapchain_epoch_;
++      }
++      const auto now = FramePacerNowNs();
++      cadence.Note(now, publication,
++          guest_output_pass_recorded && !selected_generated_frame &&
++          !rex::frame_stats::g_frame_generation_active.load(std::memory_order_relaxed));
++      if (cadence.Ready(now)) {
++        REXLOG_WARN("ps4 present-cadence: epoch={} wall-us={} unique={} repeat={} skipped-publications={} other={} discontinuities={} intervals={} interval-sum-us={} p50-ms-bucket={} p95-ms-bucket={} max-us={} serial={} frame={}",
++                    epoch,(now-cadence.begin)/1000,cadence.unique,cadence.repeat,cadence.missing,
++                    cadence.other,cadence.discontinuities,cadence.interval_count,cadence.interval_sum_us,
++                    cadence.Quantile(50),cadence.Quantile(95),cadence.maximum_us,publication,
++                    guest_output_properties.provenance.submitted_frame);
++        cadence.ResetWindow(now);
++      }
++    }
++#endif
+     if (selected_generated_frame && !guest_output_pass_recorded) {
+       // A successfully presented fallback clear is not delivery of the pair.
+       // Keep the same stage pending and retry through the common pacer.
+--- a/src/ui/rex_app.cpp
++++ b/src/ui/rex_app.cpp
+@@ -176,7 +176,7 @@
+ bool ReXApp::OnInitialize() {
+ #if REX_PLATFORM_PS4
+   mkdir("/data/LibertyRecomp/logs", 0777);
+-  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.25-30-audio-lab");
++  Ps4ReXAppStartupLog("BUILD_MARKER slim-v3.31-pacing");
+ #endif
+   if (!SetupEnvironment()) {
+ #if REX_PLATFORM_PS4
+@@ -194,7 +194,7 @@
+     const auto path = fmt::format("/data/LibertyRecomp/logs/gta4-gpu-flight-{}.jsonl", stamp);
+     setenv("REX_GPU_FLIGHT_TRACE_PATH", path.c_str(), 0);
+   }
+-  REXLOG_WARN("ps4 build: slim-v3.25-30-audio-lab config={} present={} tutorial-backdrop={} "
++  REXLOG_WARN("ps4 build: slim-v3.31-pacing config={} present={} tutorial-backdrop={} "
+               "timed-multiwait={} legacy-draw-diag={} draw-distance={} dynamic-lod={} min-factor={} shadow-min-indices={} gpu-capture-frame={} flight={} "
+               "pacing={} capture-split={} cpu-sampler={} texture-stall={} semaphore-history={} shadow-interval={}",
+               config_path_.string(), std::filesystem::exists(config_path_),
+--- /dev/null
++++ b/include/rex/ui/ps4_present_cadence.h
+@@ -0,0 +1,38 @@
++#pragma once
++#include <array>
++#include <algorithm>
++#include <cstdint>
++namespace rex::ui {
++struct Ps4Cadence {
++  // Queue receipts only, not physical scanout. Only successful real guest passes.
++  uint64_t begin=0,last_unique_ns=0,last_serial=0;
++  uint64_t unique=0,repeat=0,missing=0,discontinuities=0,other=0;
++  uint64_t interval_sum_us=0,interval_count=0,maximum_us=0;
++  std::array<uint64_t,251> hist{}; // 1ms buckets, 250ms overflow.
++  void Note(uint64_t now,uint64_t serial,bool real) {
++    if (!begin) begin=now;
++    if (!real || !serial) {++other;last_serial=last_unique_ns=0;return;}
++    if (serial==last_serial) {++repeat;return;}
++    ++unique;
++    if(last_serial && serial>last_serial && now>=last_unique_ns) {
++      missing+=serial-last_serial-1;
++      const auto us=(now-last_unique_ns)/1000;
++      interval_sum_us+=us;++interval_count;maximum_us=std::max(maximum_us,us);
++      ++hist[std::min<uint64_t>(250,us/1000)];
++    } else if(last_serial) ++discontinuities;
++    last_serial=serial;last_unique_ns=now;
++  }
++  uint64_t Quantile(unsigned pct) const {
++    if(!interval_count)return 0;
++    const auto n=(interval_count*pct+99)/100;
++    uint64_t count=0;
++    for(unsigned i=0;i<hist.size();++i){count+=hist[i];if(count>=n)return i;}
++    return 250;
++  }
++  bool Ready(uint64_t now) const {return begin && now>=begin && now-begin>=10000000000ull;}
++  void ResetWindow(uint64_t now) {
++    const auto s=last_serial,t=last_unique_ns;
++    *this={};begin=now;last_serial=s;last_unique_ns=t;
++  }
++};
++}
